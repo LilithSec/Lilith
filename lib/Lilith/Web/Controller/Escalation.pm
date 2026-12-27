@@ -223,7 +223,7 @@ sub target_test {
 	}
 
 	my $lilith = $self->lilith;
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub {
 			my $payload = eval { $lilith->escalation_test( id => $id ); };
@@ -283,7 +283,7 @@ sub escalate {
 	my $requested_by = $json->{requested_by};
 
 	my $lilith = $self->lilith;
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub {
 			my $results = eval {

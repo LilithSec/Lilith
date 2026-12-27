@@ -233,7 +233,7 @@ sub preview {
 
 	my $rule   = $json->{rule};
 	my $lilith = $self->lilith;
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub {
 			# guard against a runaway regex in a rule leaf

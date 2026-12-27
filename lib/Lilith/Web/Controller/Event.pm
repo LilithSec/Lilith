@@ -764,7 +764,7 @@ sub cape_results {
 	my $web_report_url
 		= ( defined $endpoint->{web_url} ) ? $endpoint->{web_url} . '/analysis/' . $task . '/' : undef;
 
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub {
 			my $ua = _results_ua();
@@ -845,7 +845,7 @@ sub cape_result {
 		$url .= '?apikey=' . uri_escape( $endpoint->{apikey} );
 	}
 
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub {
 			my $res = _results_ua()->get($url);

@@ -10,6 +10,7 @@ use Mojo::JSON     ();
 use Lilith         ();
 use Lilith::Shodan ();
 use Lilith::CVEDB  ();
+use Scalar::Util   qw(weaken);
 
 # When run from a checkout, share/ lives three directories up from
 # lib/Lilith/Web.pm and takes priority so an installed copy of the dist
@@ -401,6 +402,38 @@ sub startup {
 			}
 
 			return 1;
+		}
+	);
+
+	# Get ready to render from a subprocess, once it is done. In place of
+	# render_later, right before starting one.
+	#
+	# Nothing is sent while waiting, and Mojolicious closes a connection that is
+	# idle for its inactivity timeout, 30 seconds by default. So that is off till
+	# there is something to send, the work being left to its own timeouts. It is
+	# then put back, so that a client that stops reading is still dropped.
+	#
+	# Args: none.
+	#
+	# Returns: nothing.
+	#
+	#     $self->wait_for_subprocess;
+	#     Mojo::IOLoop->subprocess( sub { ... }, sub { $self->render( ... ) } );
+	$self->helper(
+		wait_for_subprocess => sub {
+			my ($c) = @_;
+
+			$c->render_later;
+
+			# there is none when run under something other than its own server
+			my $stream = Mojo::IOLoop->stream( $c->tx->connection // '' );
+			return unless $stream;
+
+			my $timeout = $stream->timeout;
+			$stream->timeout(0);
+			weaken($stream);
+			$c->tx->once( resume => sub { $stream->timeout($timeout) if $stream; } );
+			return;
 		}
 	);
 
@@ -890,7 +923,7 @@ sub startup {
 			my ( $c, $fetch_code, $download_name ) = @_;
 
 			my $tmp = File::Temp->new( SUFFIX => '.pcap' );
-			$c->render_later;
+			$c->wait_for_subprocess;
 			Mojo::IOLoop->subprocess(
 				sub {
 					my $err;

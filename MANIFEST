@@ -123,6 +123,7 @@ t/web-helpers.t
 t/web-logs.t
 t/web-referer.t
 t/web-routes.t
+t/web-slow-work.t
 src_bin/lilith
 src_bin/mojo_lilith
 src_bin/mojo_lilith_receiver

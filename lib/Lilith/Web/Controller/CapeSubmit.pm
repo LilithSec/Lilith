@@ -98,11 +98,8 @@ sub submit {
 	my $submitter = $self->cape_submitter;
 
 	# the POST blocks (network + up to a 30s LWP timeout), so run it off the event
-	# loop. During that wait no bytes flow on the client connection, so raise its
-	# inactivity timeout above the submit timeout; otherwise Mojolicious's default
-	# 15s closes it mid-submit and the browser's fetch reports a NetworkError.
-	$self->render_later;
-	$self->inactivity_timeout(120);
+	# loop
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub {
 			my $result = eval {

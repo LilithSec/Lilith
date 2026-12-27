@@ -196,9 +196,15 @@ server {
     location / {
         proxy_pass http://127.0.0.1:8080;
         proxy_set_header Host $host;
+        # PCAP fetches, escalations, and some lookups can take a while
+        proxy_read_timeout 300s;
     }
 }
 ```
+
+nginx gives up on a response after 60 seconds by default, showing an error for
+something that may well have gone through. The same goes for Apache, where
+`ProxyTimeout 300` is what raises it.
 
 With auth in front, the escalation and Virani features can reasonably be
 enabled:

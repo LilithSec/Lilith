@@ -38,7 +38,7 @@ sub virani_sets {
 		return $self->render( json => { error => 'virani client unavailable' }, status => 400 );
 	}
 
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub { return $client->get_sets; },    # raw JSON, dies on failure
 		sub {
@@ -176,7 +176,7 @@ sub virani_cached_list {
 
 	my ($client) = $self->_virani_search_client( json => 1 ) or return;
 
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub {
 			my $list = decode_json( $client->list_cached );
@@ -254,7 +254,7 @@ sub virani_cached_meta {
 		return $self->render( text => 'invalid cache id', status => 400 );
 	}
 
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub { return $client->fetch_cached( id => $id, meta_only => 1 ); },    # raw JSON, dies on failure
 		sub {
@@ -374,7 +374,7 @@ sub ipinfo {
 	# way, so this only decides whether the Shodan section costs an API call.
 	my $cached_shodan = $self->_shodan_cache_get($ip);
 
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub { return $self->_ipinfo_gather( $ip, $cached_shodan ); },
 		sub {
@@ -733,7 +733,7 @@ sub shodan_neighborhood {
 	}
 
 	my $api_key = $self->shodan_api_key;
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub {
 			my ( $near, $error, $capped ) = Lilith::Shodan::neighborhood_count( $org, $fingerprints, $api_key );
@@ -1108,7 +1108,7 @@ sub domaininfo {
 		}
 	}
 
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub { return $self->_domaininfo_gather($domain); },
 		sub {
@@ -1302,7 +1302,7 @@ sub httpsinfo {
 		return $self->render( json => { error => 'Invalid port' }, status => 400 );
 	}
 
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub { return _httpsinfo_gather( $domain, $port ) },
 		sub {
@@ -1581,7 +1581,7 @@ sub mailinfo {
 		$selector = undef;
 	}
 
-	$self->render_later;
+	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub { return _mailinfo_gather( $domain, $ip, $selector ) },
 		sub {
