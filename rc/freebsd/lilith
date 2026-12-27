@@ -44,6 +44,10 @@ lilith_precmd()
         # incase of user change
         chown "${lilith_user}" "/var/run/${name}"
     fi
+
+    # where positions_file is by default
+    mkdir -p "/var/db/${name}"
+    chown "${lilith_user}" "/var/db/${name}"
 }
 
 load_rc_config $name

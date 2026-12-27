@@ -16,6 +16,11 @@
 # logs; adjust User=/Group= (e.g. add it to the suricata/sagan group, or run as
 # a user that can read the logs) to suit your setup. For a non default config
 # path, use the commented ExecStart.
+#
+# It also needs to be able to write to /var/db/lilith, where how far each EVE
+# file has been read is kept (positions_file in the config). ExecStartPre below
+# creates that, the + having it run as root. If changing User=/Group=, change
+# them there as well.
 
 [Unit]
 Description=Lilith EVE ingest daemon
@@ -27,6 +32,7 @@ Wants=network-online.target
 Type=simple
 User=lilith
 Group=lilith
+ExecStartPre=+/usr/bin/install -d -o lilith -g lilith /var/db/lilith
 ExecStart=/usr/local/bin/lilith run
 # to use a non default config file, comment the line above and use:
 #ExecStart=/usr/local/bin/lilith --config /usr/local/etc/lilith.toml run

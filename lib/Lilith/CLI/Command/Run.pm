@@ -10,6 +10,10 @@
 # and --group, which need read access to the EVE files. Under systemd it is
 # usually left in the foreground for the supervisor to watch.
 #
+# How far each EVE file has been read is kept in positions_file of the config,
+# /var/db/lilith/positions.json by default, so a restart carries on from there.
+# The user it runs as needs to be able to write to the directory that is in.
+#
 #     lilith run
 #     lilith run --daemonize --user lilith --group lilith
 package Lilith::CLI::Command::Run;
@@ -109,7 +113,10 @@ sub execute {
 		daemonize( $opt->{user}, $opt->{group}, '/var/run/lilith/pid' );
 	}
 
-	$lilith->run( files => \%files, );
+	$lilith->run(
+		files          => \%files,
+		positions_file => $toml->{positions_file} // '/var/db/lilith/positions.json',
+	);
 
 	return;
 } ## end sub execute

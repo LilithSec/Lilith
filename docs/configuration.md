@@ -17,6 +17,12 @@ most of the web-only settings simply do nothing for the others.
 | `user` | User for the connection. Default `lilith`.                                  |
 | `pass` | Password for the connection.                                                |
 
+### The ingest daemon
+
+| key              | description                                                       |
+|------------------|-------------------------------------------------------------------|
+| `positions_file` | File `lilith run` keeps how far it has read each EVE file in, so a restart carries on from there. Use a full path. The user it runs as must be able to write to the directory it is in; if it can not, that is logged and ingest carries on without saving. Default `/var/db/lilith/positions.json`. |
+
 ### Extend ignores
 
 These trim noise from the LibreNMS extend (`lilith extend`); they do not

@@ -7,7 +7,7 @@ Declared in `Makefile.PL`; the load bearing ones are below.
 | module                                  | why                                            |
 |-----------------------------------------|------------------------------------------------|
 | `App::Cmd`                              | the `lilith` CLI and its subcommands           |
-| `POE`                                   | the ingest daemon's FollowTail sessions        |
+| `POE`, `POE::Wheel::ExtendedFollowTail` | the ingest daemon's following of the EVE files |
 | `DBI`, `DBD::Pg`                        | talking to PostgreSQL                          |
 | `DBIx::Class`, `DBIx::Class::Migration` | the schema and its versioned migrations        |
 | `Mojolicious` (>= 9.0)                  | the `mojo_lilith` frontend                      |
@@ -153,7 +153,10 @@ service lilith start
 The systemd unit runs `lilith run` in the foreground (systemd supervises it);
 the FreeBSD script runs `lilith run --daemonize --user $lilith_user --group
 $lilith_group`. Either way the user it runs as needs read access to the
-followed EVE files — see the comments in the unit about `User=`/`Group=`.
+followed EVE files — see the comments in the unit about `User=`/`Group=` —
+and write access to `/var/db/lilith`, where it keeps how far it has read each
+one. Both create that directory themselves; if changing `User=`/`Group=` in the
+unit, change them in its `ExecStartPre=` as well.
 
 ### The web frontend
 

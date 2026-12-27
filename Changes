@@ -138,6 +138,10 @@ Revision history for Lilith
 		   on disk of each table.
 		 - lilith run: log via Log::Drek, so syslog being unreachable
 		   no longer kills the daemon.
+		 - lilith run: follow the EVE files via
+		   POE::Wheel::ExtendedFollowTail and carry on from where the
+		   last run got to, kept in the new positions_file setting. A
+		   hard link to a EVE file no longer has it all read again.
 
 3.0.0	2026-06-25/01:00
 		 - use DBIx::Class::Migration

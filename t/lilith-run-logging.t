@@ -79,6 +79,7 @@ subtest 'the startup banner' => sub {
 	ok( ( grep { $_->{message}  =~ /foo-pie/ } @logged ),                          'instance logged' );
 	ok( !( grep { $_->{message} =~ /hunter2/ } @logged ) && $printed !~ /hunter2/, 'password not shown' );
 	is_deeply( [ keys( %{ $ran_with{files} } ) ], ['foo-pie'], 'and run is called' );
+	is( $ran_with{positions_file}, '/var/db/lilith/positions.json', '... with the default positions_file' );
 }; ## end 'the startup banner' => sub
 
 done_testing;

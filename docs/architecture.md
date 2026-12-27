@@ -9,7 +9,7 @@
      v          v           v                v                v
   +---------------------------------------------------+  +-----------------+
   |  lilith run --- the ingest daemon                 |  | mojo_lilith_    |
-  |  one POE::Wheel::FollowTail per [eves.*]          |  | receiver        |
+  |  one POE::Wheel::ExtendedFollowTail per [eves.*]  |  | receiver        |
   +-------------------------|-------------------------+  +--------|--------+
                             |                                     |
                             +-----------------+-------------------+
@@ -38,7 +38,7 @@ annals.
 
 `lilith run` reads the config, and for every instance under `[eves.*]`
 creates a [POE](https://metacpan.org/pod/POE) session with a
-`POE::Wheel::FollowTail` following that EVE file. Each line is decoded as
+`POE::Wheel::ExtendedFollowTail` following that EVE file. Each line is decoded as
 JSON and kept only if it is something that instance's `type` cares about:
 an `alert` event for Suricata, Sagan, and CAPE, or a judgment record for
 Baphomet (whose event types can be trimmed further with
@@ -46,6 +46,18 @@ Baphomet (whose event types can be trimmed further with
 `type`) is warned about and skipped, so one bad entry does not stop
 monitoring of the valid ones. Those warnings and any errors also go to
 syslog (facility `daemon`).
+
+How far each EVE file has been read is saved to `positions_file` after every
+alert stored, and a restart carries on from there. With nothing saved for a
+file, it starts at the end of it. A few things to know:
+
+- Lines read since the last alert stored are read again after a restart,
+  so an alert that failed to insert gets another try if nothing after it
+  was stored. While the daemon keeps running it is not retried.
+- If it is killed between storing an alert and saving, that one alert is
+  stored twice.
+- What was written to a file while the daemon was down is missed if the file
+  was also rotated before it came back.
 
 For every alert an `event_id` is computed as the SHA256 (base64) of
 instance + host + timestamp + flow id + interface, giving a stable handle

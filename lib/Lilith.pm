@@ -3,7 +3,8 @@ package Lilith;
 use 5.006;
 use strict;
 use warnings;
-use POE                  qw(Wheel::FollowTail);
+use POE                  qw(Wheel::ExtendedFollowTail);
+use File::Slurp          qw( read_file write_file );
 use JSON                 qw( decode_json encode_json );
 use Sys::Hostname        qw( hostname );
 use DBI                  ();
@@ -1127,10 +1128,20 @@ Start processing. This method is not expected to return.
                                     eve=>'/var/log/sagan/alerts-lae.json',
                                     },
                         },
+                 positions_file=>'/var/db/lilith/positions.json',
                 );
 
-One argument named 'files' is taken and it is hash of
-hashes. The keys are below.
+The arguments are below.
+
+    - files :: Hash of hashes, one for each instance. The keys of
+               those are further below.
+
+    - positions_file :: Optional. The JSON file to keep how far each
+                        EVE file has been read in, so that the next run
+                        carries on from there. Without it every run
+                        starts at the end of each file.
+
+The keys for each of the files are below.
 
     - type :: Either 'suricata', 'sagan', 'cape', or 'baphomet',
               depending on the type it is.
@@ -1152,6 +1163,34 @@ sub run {
 		warn($@);
 		log_drek( 'err', $@ );
 	}
+
+	# How far each EVE file has been read, by the key of its instance. What was
+	# saved can not be trusted to be usable, in which case it is as if there was
+	# nothing saved.
+	my $positions_file = $opts{positions_file};
+	my $positions      = {};
+	if ( defined($positions_file) && -e $positions_file ) {
+		eval {
+			my $saved = decode_json( scalar( read_file($positions_file) ) );
+			if ( ref($saved) ne 'HASH' || grep { ref($_) ne 'HASH' } values( %{$saved} ) ) {
+				die( 'not a hash of hashes' . "\n" );
+			}
+			$positions = $saved;
+		};
+		if ($@) {
+			my $message
+				= 'Failed to read the positions file, "'
+				. $positions_file
+				. '"; starting at the end of each EVE file... '
+				. $@;
+			warn($message);
+			log_drek( 'err', $message );
+		}
+	} ## end if ( defined($positions_file) && -e $positions_file)
+
+	# so that a positions file that can not be written is logged when it starts
+	# failing and not for every alert
+	my $save_failing = 0;
 
 	# process each file
 	my $file_count = 0;
@@ -1193,10 +1232,32 @@ sub run {
 		POE::Session->create(
 			inline_states => {
 				_start => sub {
-					$_[HEAP]{tailor} = POE::Wheel::FollowTail->new(
+					$_[HEAP]{tailor} = POE::Wheel::ExtendedFollowTail->new(
 						Filename   => $_[HEAP]{eve},
 						InputEvent => "got_log_line",
+						ResetEvent => "save_positions",
+						Positions  => $positions->{ $_[HEAP]{key} } // {},
 					);
+					$_[KERNEL]->call( $_[SESSION], "save_positions" );
+				},
+				# Called at the start, when a file is rotated or truncated, and
+				# after each alert stored. Anything read since the last save is
+				# then either not a alert, and harmless to read again, or one that
+				# failed to insert, so nothing needs saving upon exit.
+				save_positions => sub {
+					if ( !defined($positions_file) ) {
+						return;
+					}
+					$positions->{ $_[HEAP]{key} } = $_[HEAP]{tailor}->positions;
+					eval { write_file( $positions_file, { atomic => 1 }, encode_json($positions) ); };
+					if ( !$@ ) {
+						$save_failing = 0;
+					} elsif ( !$save_failing ) {
+						$save_failing = 1;
+						my $message = 'Failed to write the positions file, "' . $positions_file . '"... ' . $@;
+						warn($message);
+						log_drek( 'err', $message );
+					}
 				},
 				got_log_line => sub {
 					my $self = $_[HEAP]{self};
@@ -1206,6 +1267,7 @@ sub run {
 						return;
 					}
 
+					my $stored = 0;
 					eval {
 						my $row = $self->parse_eve(
 							type     => $_[HEAP]{type},
@@ -1216,6 +1278,7 @@ sub run {
 						);
 						if ( defined($row) ) {
 							$self->insert_alert( type => $_[HEAP]{type}, row => $row );
+							$stored = 1;
 						}
 					};
 					if ($@) {
@@ -1224,9 +1287,14 @@ sub run {
 						log_drek( 'err', $message );
 					}
 
+					if ($stored) {
+						$_[KERNEL]->call( $_[SESSION], "save_positions" );
+					}
+
 				},
 			},
 			heap => {
+				key      => $item_key,
 				eve      => $item->{eve},
 				type     => $item->{type},
 				host     => hostname,
