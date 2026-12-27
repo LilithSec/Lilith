@@ -56,6 +56,7 @@ sub execute {
 
 	my $raw_json = $json->encode($to_return);
 	if ( $opt->{Z} ) {
+		utf8::encode($raw_json);
 		my $compressed = encode_base64( gzip($raw_json) );
 		$compressed =~ s/\n//g;
 		$compressed = $compressed . "\n";

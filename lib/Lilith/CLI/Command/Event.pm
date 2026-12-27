@@ -16,7 +16,7 @@ package Lilith::CLI::Command::Event;
 use strict;
 use warnings;
 use parent 'Lilith::CLI::Command';
-use JSON               qw( decode_json );
+use Lilith::DBUtil     qw( decode_json_text );
 use Time::Piece::Guess ();
 
 sub abstract { 'fetch an event' }
@@ -113,7 +113,7 @@ sub execute {
 		&& defined( $returned->[0] )
 		&& defined( $returned->[0]{raw} ) )
 	{
-		$returned->[0]{raw} = decode_json( $returned->[0]{raw} );
+		$returned->[0]{raw} = decode_json_text( $returned->[0]{raw} ) // $returned->[0]{raw};
 	}
 
 	$self->print_json( $returned->[0], $opt->{pretty} );

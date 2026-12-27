@@ -3,7 +3,7 @@ package Lilith::Web::Controller::Escalation;
 use Mojo::Base 'Mojolicious::Controller';
 use Mojo::JSON   qw(to_json);
 use Mojo::IOLoop ();
-use JSON         qw(decode_json);
+use Lilith::DBUtil qw(decode_json_text);
 
 =head1 NAME
 
@@ -342,9 +342,8 @@ sub history {
 
 	foreach my $escalation (@$escalations) {
 		if ( defined $escalation->{raw} && !ref $escalation->{raw} ) {
-			my $decoded;
-			eval { $decoded = decode_json( $escalation->{raw} ) };
-			$escalation->{raw} = $decoded if !$@ && ref $decoded;
+			my $decoded = decode_json_text( $escalation->{raw} );
+			$escalation->{raw} = $decoded if ref $decoded;
 		}
 	}
 

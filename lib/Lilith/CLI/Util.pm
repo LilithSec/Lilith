@@ -4,7 +4,7 @@ use strict;
 use warnings;
 use Exporter    qw( import );
 use File::Slurp qw( read_file );
-use JSON        qw( decode_json );
+use Lilith::DBUtil qw( decode_json_text );
 
 our @EXPORT_OK = qw(
 	eve_instances
@@ -168,9 +168,8 @@ sub ae_read_rule {
 		$json = read_file($file) or die( 'failed to read rule file "' . $file . '"' );
 	}
 
-	my $decoded;
-	eval { $decoded = decode_json($json); };
-	if ( $@ || ref($decoded) ne 'HASH' ) {
+	my $decoded = decode_json_text($json);
+	if ( ref($decoded) ne 'HASH' ) {
 		die( 'could not parse --rule as a JSON object: ' . ( $@ ? $@ : 'not an object' ) );
 	}
 

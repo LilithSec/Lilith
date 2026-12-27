@@ -176,6 +176,7 @@ sub submit {
 	# name), else from the file path; basename strips any directory either way.
 	my $name_source = ( defined( $opts{name} ) && $opts{name} ne '' ) ? $opts{name} : $file;
 	my $basename    = basename($name_source);
+	utf8::decode($basename);
 	my $hashes      = $self->_hashes($file);
 	my $size        = -s $file;
 	my $magic       = $self->_magic($file);
@@ -183,6 +184,10 @@ sub submit {
 	# submission time drives the upload name; there is no flow time here
 	my $unixtime    = time;
 	my $upload_name = $slug . '-' . $unixtime . '-' . $basename;
+
+	# the name as the bytes to put in the request, which it will not take text for
+	my $upload_name_bytes = $upload_name;
+	utf8::encode($upload_name_bytes);
 
 	my $payload = {
 		lilith_cape_submit => {
@@ -229,7 +234,7 @@ sub submit {
 			Content       => [
 				apikey   => $apikey,
 				type     => 'lilith_cape_submit',
-				filename => [ $file, $upload_name ],
+				filename => [ $file, $upload_name_bytes ],
 				json     => encode_json($payload),
 			],
 		);

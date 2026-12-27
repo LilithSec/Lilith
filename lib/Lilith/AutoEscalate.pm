@@ -3,7 +3,7 @@ package Lilith::AutoEscalate;
 use 5.006;
 use strict;
 use warnings;
-use JSON qw( decode_json );
+use Lilith::DBUtil qw( decode_json_text );
 
 =head1 NAME
 
@@ -484,8 +484,7 @@ sub _field_value {
 		# the raw column arrives as a JSON string; decode it when a path
 		# steps into it so raw.* leaves can see the decoded structure
 		if ( defined($cur) && !ref($cur) && $part eq 'raw' ) {
-			my $decoded;
-			eval { $decoded = decode_json($cur); };
+			my $decoded = decode_json_text($cur);
 			$cur = $decoded if defined($decoded);
 		}
 	} ## end foreach my $part ( split( /\./, $field ) )

@@ -932,4 +932,10 @@ use strict;
 use warnings;
 use Lilith::CLI ();
 
+# The database hands back text, so what is given as arguments and what is printed
+# both need converting to match.
+utf8::decode($_) foreach (@ARGV);
+binmode( STDOUT, ':utf8' );
+binmode( STDERR, ':utf8' );
+
 Lilith::CLI->run;

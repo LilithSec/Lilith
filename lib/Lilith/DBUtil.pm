@@ -3,12 +3,14 @@ package Lilith::DBUtil;
 use strict;
 use warnings;
 use DBI      ();
+use JSON     ();
 use Exporter qw( import );
 
 our @EXPORT_OK = qw(
 	clamped_int
 	column_exists
 	connect_cached_dbh
+	decode_json_text
 	distinct_by_skip_scan
 	host_or_text_expr
 	local_networks_frag
@@ -198,6 +200,20 @@ never an injection; an entry outside the character set dies naming it.
 
     local_networks_frag( 'me.src_ip', [ '192.0.2.0/24' ] );
     # "me.src_ip <<= any (array['192.0.2.0/24'::inet])"
+
+=head2 decode_json_text( $text )
+
+The data a piece of JSON holds, for JSON read out of the database. undef when it
+is undef or can not be decoded.
+
+JSON columns written by Lilith prior to 4.0.0 had anything not ASCII in them
+encoded as UTF-8 twice. This takes both those and ones stored as they should be,
+so what is returned is right for either. It takes JSON that is still UTF-8 bytes
+as well.
+
+    decode_json_text('{"user":"jos\x{e9}"}');        # stored right
+    decode_json_text('{"user":"jos\x{c3}\x{a9}"}');  # encoded twice
+    # both { user => "jos\x{e9}" }
 
 =head2 clamped_int( $value, $default, $min, $max )
 
@@ -415,6 +431,18 @@ sub local_networks_frag {
 
 	return $column . ' <<= any (array[' . join( ', ', @literals ) . '])';
 } ## end sub local_networks_frag
+
+sub decode_json_text {
+	my ($text) = @_;
+
+	return undef if !defined($text);
+
+	# leaves it as it was if it is not UTF-8, which text that has been decoded
+	# all the way will not be
+	utf8::decode($text);
+
+	return scalar( eval { JSON->new->decode($text) } );
+} ## end sub decode_json_text
 
 sub clamped_int {
 	my ( $value, $default, $min, $max ) = @_;

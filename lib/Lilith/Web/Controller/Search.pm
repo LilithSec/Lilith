@@ -4,6 +4,7 @@ use Mojo::Base 'Mojolicious::Controller';
 use Mojo::JSON ();
 
 use Lilith;
+use Lilith::DBUtil qw(decode_json_text);
 
 # How many values a filter field's dropdown is offered. The list is fetched
 # once per field and filtered in the browser as someone types, so this is the
@@ -167,8 +168,7 @@ sub index {
 	# vars at all gets an empty map and renders empty.
 	if ( $table eq 'baphomet' && ref $results eq 'ARRAY' ) {
 		foreach my $row (@$results) {
-			my $decoded = eval { Mojo::JSON::from_json( $row->{raw} ) };
-			$row->{subjects} = $self->baphomet_subjects($decoded);
+			$row->{subjects} = $self->baphomet_subjects( decode_json_text( $row->{raw} ) );
 
 			# What the Count cell's drill-down link filters subjects by: one
 			# VAR=value component per var, so each gets its own droppable
@@ -176,7 +176,11 @@ sub index {
 			# be clean components -- a resolved hash value, a % that would
 			# read as LIKE, a non-word var name -- falls back to the whole
 			# set as JSON, and a record with no subject_vars at all to 'none'.
+			#
+			# This is matched against raw in the database, so unlike the above it is
+			# made from raw exactly as it is stored.
 			if ($bucket) {
+				my $decoded = eval { Mojo::JSON::from_json( $row->{raw} ) };
 				my $vars
 					= ( ref $decoded eq 'HASH' && exists $decoded->{subject_vars} )
 					? $decoded->{subject_vars}

@@ -5,7 +5,7 @@ use strict;
 use warnings;
 use POE                  qw(Wheel::ExtendedFollowTail);
 use File::Slurp          qw( read_file write_file );
-use JSON                 qw( decode_json encode_json );
+use JSON                 qw( decode_json encode_json to_json );
 use Sys::Hostname        qw( hostname );
 use DBI                  ();
 use Digest::SHA          qw(sha256_base64);
@@ -15,7 +15,7 @@ use Time::Piece::Guess   ();
 use Lilith::Schema       ();
 use Lilith::Escalate     ();
 use Lilith::AutoEscalate ();
-use Lilith::DBUtil       qw( local_networks_frag );
+use Lilith::DBUtil       qw( decode_json_text local_networks_frag );
 use Log::Drek 'log_drek', { ident => 'lilith' };
 
 =head1 NAME
@@ -619,13 +619,21 @@ sub _parse_baphomet {
 	my $rule_name = ref( $json->{rule} ) eq 'HASH' ? $json->{rule}{name} : undef;
 	my $offender  = defined($src_ip)               ? $src_ip             : _baphomet_subjects( $json->{subject_vars} );
 
-	my $event_id
-		= sha256_base64( ( defined($host) ? $host : '' )
-			. ( defined( $json->{kur} )       ? $json->{kur}       : '' )
-			. ( defined( $json->{timestamp} ) ? $json->{timestamp} : '' )
-			. ( defined($event_type)          ? $event_type        : '' )
-			. ( defined($rule_name)           ? $rule_name         : '' )
-			. ( defined($offender)            ? $offender          : '' ) );
+	my $identity
+		= ( defined($host) ? $host : '' )
+		. ( defined( $json->{kur} )       ? $json->{kur}       : '' )
+		. ( defined( $json->{timestamp} ) ? $json->{timestamp} : '' )
+		. ( defined($event_type)          ? $event_type        : '' )
+		. ( defined($rule_name)           ? $rule_name         : '' )
+		. ( defined($offender)            ? $offender          : '' );
+
+	# Only bytes can be hashed, and a username may have characters that are not.
+	# Text that would hash as it is is left alone, to keep the event_id it has
+	# always had.
+	if ( !utf8::downgrade( $identity, 1 ) ) {
+		utf8::encode($identity);
+	}
+	my $event_id = sha256_base64($identity);
 
 	return {
 		instance       => $instance,
@@ -816,6 +824,11 @@ sub insert_alert {
 		my $column_info = $source->column_info($column);
 		my $data_type   = $column_info->{data_type};
 		if ( defined($value) && $data_type eq 'jsonb' ) {
+
+			# The driver encodes what it is given as UTF-8, so what is already that,
+			# such as a line of a EVE file, has to be decoded or it ends up encoded
+			# twice. This leaves text that is not UTF-8 bytes as it was.
+			utf8::decode($value);
 
 			# Matching escaped backslashes as well, and putting them back, is what
 			# keeps the \\u0000 of a literal backslash and "u0000" from being taken
@@ -2812,7 +2825,7 @@ sub escalation_target_create {
 	my $sth
 		= $dbh->prepare( 'insert into escalation_targets ( name, type, config, enabled, description )'
 			. ' VALUES ( ?, ?, ?, ?, ? ) RETURNING id;' );
-	$sth->execute( $opts{name}, $opts{type}, encode_json( $opts{config} ), $enabled, $opts{description} );
+	$sth->execute( $opts{name}, $opts{type}, to_json( $opts{config} ), $enabled, $opts{description} );
 
 	my ($id) = $sth->fetchrow_array;
 
@@ -2853,7 +2866,7 @@ sub escalation_target_update {
 	my $sth
 		= $dbh->prepare( 'update escalation_targets set name = ?, type = ?, config = ?, enabled = ?,'
 			. ' description = ?, updated = now() where id = ?;' );
-	$sth->execute( $name, $type, encode_json($config), $enabled, $description, $opts{id} );
+	$sth->execute( $name, $type, to_json($config), $enabled, $description, $opts{id} );
 
 	return 1;
 } ## end sub escalation_target_update
@@ -3031,7 +3044,7 @@ sub escalate {
 
 		my $raw_json;
 		if ( defined($payload) ) {
-			eval { $raw_json = encode_json($payload); };
+			eval { $raw_json = to_json($payload); };
 		}
 
 		my $update = $dbh->prepare('update escalations set status = ?, error = ?, raw = ? where id = ?;');
@@ -3251,7 +3264,7 @@ sub auto_escalation_create {
 	$sth->execute(
 		$opts{name}, $enabled, $priority,
 		$self->_pg_text_array($tables),
-		encode_json( $opts{rule} ),
+		to_json( $opts{rule} ),
 		$stop, $opts{description}
 	);
 
@@ -3301,7 +3314,7 @@ sub auto_escalation_update {
 		= $dbh->prepare( 'update auto_escalations set name = ?, enabled = ?, priority = ?, tables = ?::varchar[],'
 			. ' rule = ?, stop_on_match = ?, description = ?, updated = now() where id = ?;' );
 	$sth->execute( $name, $enabled, $priority, $self->_pg_text_array($tables),
-		encode_json($rule), $stop, $description, $opts{id} );
+		to_json($rule), $stop, $description, $opts{id} );
 
 	return 1;
 } ## end sub auto_escalation_update
@@ -3789,10 +3802,7 @@ sub _decode_jsonb_hash {
 
 	return $value if ref($value) eq 'HASH';
 
-	my $decoded;
-	if ( defined($value) ) {
-		eval { $decoded = decode_json($value); };
-	}
+	my $decoded = decode_json_text($value);
 
 	return ref($decoded) eq 'HASH' ? $decoded : {};
 } ## end sub _decode_jsonb_hash
@@ -3987,8 +3997,8 @@ sub dashboard_get {
 	my $row = $sth->fetchrow_hashref;
 	return undef unless $row;
 
-	my $layout   = eval { decode_json( $row->{layout} ) };
-	my $settings = eval { decode_json( $row->{settings} ) };
+	my $layout   = decode_json_text( $row->{layout} );
+	my $settings = decode_json_text( $row->{settings} );
 	$row->{layout}     = ( ref $layout eq 'ARRAY' )  ? $layout   : [];
 	$row->{settings}   = ( ref $settings eq 'HASH' ) ? $settings : {};
 	$row->{is_default} = $row->{is_default}          ? 1         : 0;
@@ -4013,8 +4023,8 @@ sub dashboard_save {
 	my $name          = defined $opts{name} && $opts{name} ne '' ? $opts{name}     : 'default';
 	my $layout        = ( ref $opts{layout} eq 'ARRAY' )         ? $opts{layout}   : [];
 	my $settings      = ( ref $opts{settings} eq 'HASH' )        ? $opts{settings} : {};
-	my $layout_json   = encode_json($layout);
-	my $settings_json = encode_json($settings);
+	my $layout_json   = to_json($layout);
+	my $settings_json = to_json($settings);
 
 	my $dbh = $self->_escalation_dbh;
 	my $sth
@@ -4220,9 +4230,9 @@ Returns 1. Dies if the database cannot be reached or the statement fails.
 #     undef. Refs are walked; a plain scalar is returned unchanged, since a
 #     scalar cannot be edited in the caller through a copy.
 #
-# Returns: $data, for chaining into encode_json.
+# Returns: $data, for chaining into to_json.
 #
-#     encode_json( _strip_nul($raw) );
+#     to_json( _strip_nul($raw) );
 sub _strip_nul {
 	my $data = shift;
 	my $ref  = ref $data;
@@ -4328,7 +4338,7 @@ sub shodan_cache_put {
 		# NUL bytes are stripped first: PostgreSQL jsonb cannot hold a NUL in a
 		# string, and Shodan banners carry them -- an out-of-band service's raw
 		# html, a binary protocol's data -- which would otherwise fail the insert.
-		encode_json( _strip_nul($raw) ),
+		to_json( _strip_nul($raw) ),
 	);
 
 	# A row past the TTL is refetched on its next read, so keeping it buys
@@ -5244,7 +5254,7 @@ sub cvedb_cache_put {
 		# NUL bytes stripped for the same reason shodan_cache_put strips them:
 		# jsonb cannot hold a NUL. CVE text is unlikely to carry one, but the
 		# insert must not be one stray byte away from failing.
-		encode_json( _strip_nul($raw) ),
+		to_json( _strip_nul($raw) ),
 	);
 
 	return 1;

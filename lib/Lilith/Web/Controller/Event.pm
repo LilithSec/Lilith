@@ -9,6 +9,7 @@ use Mojo::IOLoop       ();
 use URI::Escape        qw(uri_escape);
 use Lilith::Shodan     ();
 use Lilith::CVEDB      ();
+use Lilith::DBUtil     qw(decode_json_text);
 
 =head1 NAME
 
@@ -919,9 +920,8 @@ sub _load_event {
 		$event = $results->[0];
 
 		if ( $event && defined $event->{raw} ) {
-			my $decoded;
-			eval { $decoded = decode_json( $event->{raw} ) };
-			if ( !$@ && ref $decoded ) {
+			my $decoded = decode_json_text( $event->{raw} );
+			if ( ref $decoded ) {
 				$event->{raw} = $decoded;
 			}
 		}
@@ -936,9 +936,8 @@ sub _load_event {
 			&& defined $event->{raw}{raw}
 			&& !ref $event->{raw}{raw} )
 		{
-			my $inner;
-			eval { $inner = decode_json( $event->{raw}{raw} ) };
-			if ( !$@ && ref $inner eq 'HASH' ) {
+			my $inner = decode_json_text( $event->{raw}{raw} );
+			if ( ref $inner eq 'HASH' ) {
 				$event->{raw}{raw} = $inner;
 			}
 		} ## end if ( $table eq 'baphomet' && $event && ref...)

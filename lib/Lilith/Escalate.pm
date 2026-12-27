@@ -3,7 +3,8 @@ package Lilith::Escalate;
 use 5.006;
 use strict;
 use warnings;
-use JSON ();
+use JSON           ();
+use Lilith::DBUtil qw( decode_json_text );
 
 =head1 NAME
 
@@ -222,9 +223,8 @@ sub decode_event_raw {
 	my ( $class, $event ) = @_;
 
 	if ( ref $event eq 'HASH' && defined( $event->{raw} ) && !ref( $event->{raw} ) ) {
-		my $decoded;
-		eval { $decoded = JSON::decode_json( $event->{raw} ) };
-		if ( !$@ && ref $decoded ) {
+		my $decoded = decode_json_text( $event->{raw} );
+		if ( ref $decoded ) {
 			return { %{$event}, raw => $decoded };
 		}
 	}

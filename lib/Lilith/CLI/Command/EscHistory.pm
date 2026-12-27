@@ -12,7 +12,7 @@ package Lilith::CLI::Command::EscHistory;
 use strict;
 use warnings;
 use parent 'Lilith::CLI::Command';
-use JSON qw( decode_json );
+use Lilith::DBUtil qw( decode_json_text );
 
 sub command_names { 'esc_history' }
 
@@ -76,9 +76,8 @@ sub execute {
 			if ( !$opt->{raw} ) {
 				foreach my $escalation ( @{$escalations} ) {
 					if ( defined( $escalation->{raw} ) && !ref( $escalation->{raw} ) ) {
-						my $decoded;
-						eval { $decoded = decode_json( $escalation->{raw} ) };
-						if ( !$@ && ref($decoded) ) {
+						my $decoded = decode_json_text( $escalation->{raw} );
+						if ( ref($decoded) ) {
 							$escalation->{raw} = $decoded;
 						}
 					}

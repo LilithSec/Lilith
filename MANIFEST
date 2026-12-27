@@ -95,6 +95,7 @@ t/lilith-fork-dbh.t
 t/lilith-insert-alert.t
 t/lilith-migrate-cli.t
 t/lilith-new.t
+t/lilith-non-ascii.t
 t/lilith-parse-eve.t
 t/lilith-prune.t
 t/lilith-receiver.t

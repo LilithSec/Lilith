@@ -1,7 +1,8 @@
 package Lilith::Web::Controller::Logs;
 
 use Mojo::Base 'Mojolicious::Controller';
-use JSON qw(decode_json);
+use JSON           ();
+use Lilith::DBUtil qw(decode_json_text);
 
 # How many values a filter field's dropdown is offered, matching the search
 # page's cap: the list is fetched once per field and filtered in the browser as
@@ -156,7 +157,7 @@ sub view {
 	$error = $@ if $@;
 
 	if ( $row && defined $row->{raw} ) {
-		my $decoded = ref $row->{raw} ? $row->{raw} : eval { decode_json( $row->{raw} ) };
+		my $decoded = ref $row->{raw} ? $row->{raw} : decode_json_text( $row->{raw} );
 		if ( ref $decoded ) {
 			eval { $pretty_raw = JSON->new->pretty->canonical->encode($decoded); };
 		} else {

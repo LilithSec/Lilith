@@ -15,6 +15,11 @@ Revision history for Lilith
 		   malscore takes decimals.
 		 - extend: actually apply the class_ignore and sid_ignore
 		   options and their per-type versions.
+		 - Text that is not ASCII is no longer encoded twice in the raw
+		   column and other JSON ones, nor garbled by the CLI. Rows
+		   already stored are read right, but left as they are.
+		 - parse_eve(): a Baphomet judgment on a username with wide
+		   characters and no address is no longer dropped.
 		 - extend: report a failed query as an error instead of as
 		   no alerts.
 		 - search(): the port and ip filters take '!' negation, the
