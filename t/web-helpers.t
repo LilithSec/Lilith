@@ -418,6 +418,7 @@ SKIP: {
 	print $fh "results_url = \"https://results.example:9090/\"\n";
 	print $fh "results_apikey = \"resultkey\"\n";
 	print $fh "web_url = \"https://cape-ui.example/\"\n";
+	print $fh "verify_hostname = true\n";
 	close $fh;
 
 	local $ENV{LILITH_CONFIG} = $cf;
@@ -429,7 +430,7 @@ SKIP: {
 	# apikey; no web_url configured, so the key is absent (not undef)
 	is_deeply(
 		$app->cape_results_for('main'),
-		{ url => 'https://cape.example:8080', apikey => 'submitkey' },
+		{ url => 'https://cape.example:8080', apikey => 'submitkey', verify_hostname => 0 },
 		'results default to url/apikey with the trailing slash normalised off, no web_url'
 	);
 
@@ -437,7 +438,12 @@ SKIP: {
 	# web_url is carried through with its trailing slash normalised off
 	is_deeply(
 		$app->cape_results_for('split'),
-		{ url => 'https://results.example:9090', apikey => 'resultkey', web_url => 'https://cape-ui.example' },
+		{
+			url             => 'https://results.example:9090',
+			apikey          => 'resultkey',
+			verify_hostname => 1,
+			web_url         => 'https://cape-ui.example'
+		},
 		'results_url/results_apikey/web_url override and normalise correctly'
 	);
 

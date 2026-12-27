@@ -84,6 +84,7 @@ t/fixtures-installable.t
 t/lib/TestEscType/Mock.pm
 t/lib/TestPG.pm
 t/lilith-cape-submit.t
+t/lilith-cape-tls.t
 t/lilith-class-methods.t
 t/lilith-cvedb-cli.t
 t/lilith-cvedb.t

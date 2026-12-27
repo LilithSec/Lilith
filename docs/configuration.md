@@ -241,6 +241,7 @@ table each. They do double duty:
 | `apikey`         | no       | The key to send when one is needed. It goes in the `Authorization: Bearer` header and the `apikey` form field, never in the JSON. |
 | `results_url`    | no       | Where detonation results are read from, if not the same host as submission. Defaults to `url`. |
 | `results_apikey` | no       | The key for the results endpoint. Defaults to `apikey`.  |
+| `verify_hostname` | no      | Boolean. Check the TLS certificate of `url` and `results_url` when they are HTTPS. Default `false`, as these boxes often have a self-signed one. |
 | `web_url`        | no       | The box's CAPEv2 web UI. When set, the event view links out to the full styled report there; without it the report is streamed back through the results endpoint and renders unstyled. |
 
 ```toml
@@ -255,6 +256,11 @@ apikey_needed = true
 apikey        = "deadbeefdeadbeefdeadbeef"
 web_url       = "https://cape.example.net/"
 ```
+
+With `verify_hostname` off, samples and the API key go to whatever answers for
+that address, so turn it on where the certificate allows. For one signed by your
+own CA, set the `PERL_LWP_SSL_CA_FILE` environment variable to its certificate
+for whatever runs `lilith` or `mojo_lilith`.
 
 See [usage](usage.md) for the `cape_submit` command and the page it mirrors.
 Submission is off by default for the same reason the other outward-reaching

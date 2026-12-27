@@ -723,17 +723,30 @@ sub _cape_task {
 	return ( $endpoint, $task );
 } ## end sub _cape_task
 
-# The LWP::UserAgent the cape results fetches run inside their subprocess: a 30
-# second cap, and no certificate checking, since nergal boxes habitually serve
-# self-signed certs. Plain function; LWP is required lazily so the web worker
-# itself never loads it.
+# The LWP::UserAgent the cape results fetches run inside their subprocess, with a
+# 30 second cap. Plain function; LWP is required lazily so the web worker itself
+# never loads it.
+#
+# Args:
+#
+#   - $endpoint :: the results endpoint as cape_results_for returns it. Its
+#     verify_hostname is whether to check the certificate, which is off unless
+#     configured, since nergal boxes habitually serve self-signed ones.
+#
+# Returns: the LWP::UserAgent.
+#
+#     my $res = _results_ua($endpoint)->get($url);
 sub _results_ua {
+	my ($endpoint) = @_;
+
 	require LWP::UserAgent;
 	return LWP::UserAgent->new(
 		timeout  => 30,
-		ssl_opts => { verify_hostname => 0, SSL_verify_mode => 0 },
+		ssl_opts => (
+			$endpoint->{verify_hostname} ? { verify_hostname => 1 } : { verify_hostname => 0, SSL_verify_mode => 0 }
+		),
 	);
-}
+} ## end sub _results_ua
 
 =head2 cape_results
 
@@ -767,7 +780,7 @@ sub cape_results {
 	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub {
-			my $ua = _results_ua();
+			my $ua = _results_ua($endpoint);
 
 			my $list_res = $ua->get($list_url);
 			die 'results list failed: ' . $list_res->status_line . "\n" unless $list_res->is_success;
@@ -848,7 +861,7 @@ sub cape_result {
 	$self->wait_for_subprocess;
 	Mojo::IOLoop->subprocess(
 		sub {
-			my $res = _results_ua()->get($url);
+			my $res = _results_ua($endpoint)->get($url);
 			die 'upstream ' . $res->status_line . "\n" unless $res->is_success;
 			return { content_type => scalar $res->header('Content-Type'), body => $res->content };
 		},

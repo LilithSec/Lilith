@@ -81,9 +81,11 @@ C<apikey> form field only; it is never placed in the JSON body.
 
 C<servers> is a hash of server-name to a hash with:
 
-    - url           :: where to POST. Required per server.
-    - apikey_needed :: whether the server requires an API key.
-    - apikey        :: the API key to send when one is needed.
+    - url             :: where to POST. Required per server.
+    - apikey_needed   :: whether the server requires an API key.
+    - apikey          :: the API key to send when one is needed.
+    - verify_hostname :: whether to check the certificate of a https url.
+                         Default false.
 
 =cut
 
@@ -224,8 +226,10 @@ sub submit {
 	my $response;
 	eval {
 		my $ua = LWP::UserAgent->new(
-			ssl_opts => { verify_hostname => 0, SSL_verify_mode => 0 },
-			timeout  => $self->{timeout},
+			ssl_opts => (
+				$server->{verify_hostname} ? { verify_hostname => 1 } : { verify_hostname => 0, SSL_verify_mode => 0 }
+			),
+			timeout => $self->{timeout},
 		);
 		$response = $ua->request(
 			POST $url,

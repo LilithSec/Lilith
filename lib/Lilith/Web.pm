@@ -1040,6 +1040,7 @@ sub startup {
 			$cape_results{$name} = {
 				url => $results_url,
 				apikey => ( defined $results_apikey ? $results_apikey : '' ),
+				verify_hostname => ( $cfg->{verify_hostname} ? 1 : 0 ),
 				( defined $web_url ? ( web_url => $web_url ) : () ),
 			};
 		} ## end foreach my $name ( keys %{ $toml->{cape_servers...}})
