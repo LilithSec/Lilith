@@ -6,6 +6,7 @@ use MIME::Base64       qw(decode_base64);
 use File::Temp         ();
 use Mojo::IOLoop       ();
 use URI::Escape        qw(uri_escape);
+use Lilith             ();
 use Lilith::Shodan     ();
 use Lilith::CVEDB      ();
 use Lilith::DBUtil     qw(decode_json_text parse_db_timestamp);
@@ -176,7 +177,7 @@ sub _shodan_strip {
 	return ( {}, undef ) unless $self->shodan_enable;
 	my $ttl = $self->shodan_cache_ttl;
 	return ( {}, undef ) unless $ttl > 0;
-	return ( {}, undef ) unless defined $table && $table =~ /^(?:suricata|sagan|baphomet)$/;
+	return ( {}, undef ) unless $self->valid_alert_table($table) && $Lilith::alert_table_for{$table}{shodan};
 	return ( {}, undef ) unless ref $event eq 'HASH';
 
 	# Filtered to what may be handed to Postgres as an inet, the same as the

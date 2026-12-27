@@ -1,6 +1,7 @@
 package Lilith::Web::Controller::Dashboard;
 
 use Mojo::Base 'Mojolicious::Controller';
+use Lilith ();
 
 # The noisy classification the search page also hides by default. The dashboard
 # shows it unless the "Show GPCD" checkbox is cleared (show_gpcd=0).
@@ -14,6 +15,9 @@ my %WIDGET_TYPE = map { $_ => 1 } qw( timeseries top countries stat );
 # tables; a widget with none reads the board's table. See layout_save for how
 # an invalid table value is dropped (unlike the free-string config keys).
 my %CONFIG_KEY = map { $_ => 1 } qw( column group_by limit style measure table metric label abbrev bucket );
+
+# what a board or a widget may read: the alert tables and the Allani log sources
+my %DATA_SOURCE = map { $_ => 1 } ( keys(%Lilith::alert_table_for), qw( syslog http http_error ) );
 
 # time buckets a board or a timeseries widget may request: a date_trunc unit, or
 # 'auto' (the frontend sizes that to the window before it reaches the API).
@@ -150,7 +154,7 @@ sub _clean_settings {
 	# configured (a following widget then reads that log). Same set as a widget's
 	# own table override.
 	my $table = $settings->{table};
-	$clean{table} = $table if defined $table && $table =~ /\A(?:suricata|sagan|cape|baphomet|syslog|http|http_error)\z/;
+	$clean{table} = $table if defined $table && $DATA_SOURCE{$table};
 
 	my $mins = $settings->{go_back_minutes};
 	$clean{go_back_minutes} = int($mins) if defined $mins && $mins =~ /\A[0-9]+\z/ && $mins > 0;
@@ -478,7 +482,7 @@ sub layout_save {
 					# a widget's own source lets one board mix alert tables and Allani
 					# log sources; an invalid value is dropped so the widget falls back
 					# to the board table
-					$cfg{$k} = '' . $v if $v =~ /\A(?:suricata|sagan|cape|baphomet|syslog|http|http_error)\z/;
+					$cfg{$k} = '' . $v if $DATA_SOURCE{$v};
 				} elsif ( $k eq 'metric' ) {
 					# the stat (text) widget's metric; invalid values are dropped
 					$cfg{$k} = '' . $v

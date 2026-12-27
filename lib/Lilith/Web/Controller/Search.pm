@@ -51,7 +51,7 @@ sub index {
 	# Sanitize
 	$table     = 'suricata' unless $self->valid_alert_table($table);
 	$order_dir = 'DESC'     unless $order_dir =~ /^(?:ASC|DESC)$/;
-	$order_by  = ( $table eq 'cape' ? 'stop' : 'timestamp' )
+	$order_by  = $Lilith::alert_table_for{$table}{time_column}
 		unless grep { $_ eq $order_by } ( @{ $Lilith::alert_columns{$table} }, qw(id escalations auto_escalated) );
 
 	my $results;

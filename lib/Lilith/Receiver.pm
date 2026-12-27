@@ -96,14 +96,9 @@ config is required.
 
 =cut
 
-# table param -> parse_eve type. This is the authoritative allow-list of tables
-# the receiver will write to; anything else 404s.
-my %TABLE_TYPE = (
-	suricata_alerts => 'suricata',
-	sagan_alerts    => 'sagan',
-	cape_alerts     => 'cape',
-	baphomet_alerts => 'baphomet',
-);
+# table param -> parse_eve type, being the tables the receiver will write to;
+# anything else 404s.
+my %TABLE_TYPE = map { $_->{table} => $_->{key} } @Lilith::alert_tables;
 
 # Columns that exist on the alert tables but are never accepted from a caller:
 # id is the serial primary key, escalations/auto_escalated are managed by the

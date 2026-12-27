@@ -29,6 +29,55 @@ Version 3.0.0
 
 our $VERSION = '3.0.0';
 
+# The alert tables, in the order they are shown in. The one place what is particular
+# to each is kept, so a new table is added here and to %alert_columns.
+#
+# - key :: what everything else calls it, such as -t and the table a URL names.
+# - label :: how it is shown.
+# - table :: its table in PostgreSQL.
+# - source :: its class under Lilith::Schema::Result.
+# - time_column :: the column that windows of time go by. CAPE has no ingest
+#   timestamp, so for it that is when the analysis finished, the closest it has.
+# - shodan :: true if what Shodan knows of its addresses is of interest. Those of a
+#   detonation describe whoever submitted it, so for CAPE it is not.
+our @alert_tables = (
+	{
+		key         => 'suricata',
+		label       => 'Suricata',
+		table       => 'suricata_alerts',
+		source      => 'SuricataAlert',
+		time_column => 'timestamp',
+		shodan      => 1,
+	},
+	{
+		key         => 'sagan',
+		label       => 'Sagan',
+		table       => 'sagan_alerts',
+		source      => 'SaganAlert',
+		time_column => 'timestamp',
+		shodan      => 1,
+	},
+	{
+		key         => 'cape',
+		label       => 'CAPE',
+		table       => 'cape_alerts',
+		source      => 'CapeAlert',
+		time_column => 'stop',
+		shodan      => 0,
+	},
+	{
+		key         => 'baphomet',
+		label       => 'Baphomet',
+		table       => 'baphomet_alerts',
+		source      => 'BaphometAlert',
+		time_column => 'timestamp',
+		shodan      => 1,
+	},
+);
+
+# the same, by key
+our %alert_table_for = map { $_->{key} => $_ } @alert_tables;
+
 # Column order for each alert table, the single source of truth shared by
 # parse_eve() (which returns a hash keyed by these names) and run() (which
 # builds the INSERT and its bind list from them), so the two cannot drift.
@@ -179,9 +228,6 @@ our %search_filters = (
 	),
 	subjects => 'subjects',
 );
-
-# The known alert table types; anything naming a table must be one of these.
-my %KNOWN_TABLE_TYPES = map { $_ => 1 } qw( suricata sagan cape baphomet );
 
 =head1 SYNOPSIS
 
@@ -837,14 +883,9 @@ sub insert_alert {
 	die 'row must be a hash ref' unless ref $opts{row} eq 'HASH';
 	my $row = $opts{row};
 
-	my $table
-		= $type eq 'suricata' ? 'suricata_alerts'
-		: $type eq 'sagan'    ? 'sagan_alerts'
-		: $type eq 'cape'     ? 'cape_alerts'
-		:                       'baphomet_alerts';
 	my @cols = @{ $alert_columns{$type} };
 
-	my $source      = Lilith::Schema->source( ucfirst($type) . 'Alert' );
+	my $source      = Lilith::Schema->source( $alert_table_for{$type}{source} );
 	my %largest_for = ( integer => 2147483647, bigint => 9223372036854775807 );
 	my @values;
 	foreach my $column (@cols) {
@@ -883,7 +924,7 @@ sub insert_alert {
 	my $dbh = $self->_escalation_dbh;
 	my $sql
 		= 'insert into '
-		. $table . ' ( '
+		. $alert_table_for{$type}{table} . ' ( '
 		. join( ', ', @cols )
 		. ' ) VALUES ( '
 		. join( ', ', ('?') x scalar(@cols) )
@@ -1285,7 +1326,7 @@ sub run {
 			warn($message);
 			log_drek( 'err', $message );
 			next;
-		} elsif ( !$KNOWN_TABLE_TYPES{ $item->{type} } ) {
+		} elsif ( !$alert_table_for{ $item->{type} } ) {
 			my $message
 				= 'Type, '
 				. $item->{type}
@@ -1461,12 +1502,9 @@ sub extend {
 	#
 
 	# The suricata and sagan sides only differ by table and by which column
-	# holds the local hostname (sagan records it as instance_host), so both the
-	# fetch and the aggregation below run through the same loop.
-	my %daemon_source = (
-		suricata => [ 'suricata_alerts', 'host' ],
-		sagan    => [ 'sagan_alerts',    'instance_host' ],
-	);
+	# holds the local hostname, so both the fetch and the aggregation below run
+	# through the same loop.
+	my %host_column_for      = ( suricata => 'host', sagan => 'instance_host' );
 	my %found_rows_by_daemon = ( suricata => [], sagan => [] );
 	eval {
 		# DBI warns of errors as well as dying of them. What is returned already
@@ -1478,15 +1516,13 @@ sub extend {
 		my $hostname = hostname;
 
 		foreach my $daemon ( 'suricata', 'sagan' ) {
-			my ( $alert_table, $host_column ) = @{ $daemon_source{$daemon} };
-
 			my $sql
 				= 'select * from '
-				. $alert_table
+				. $alert_table_for{$daemon}{table}
 				. " where timestamp >= CURRENT_TIMESTAMP - interval '"
 				. $opts{go_back_minutes}
 				. " minutes' and "
-				. $host_column . " ='"
+				. $host_column_for{$daemon} . " ='"
 				. $hostname . "';";
 
 			if ( $self->{debug} ) {
@@ -2106,37 +2142,21 @@ sub _vocab_clauses {
 #     callers that want one apply it themselves.
 #
 # Returns: the table type as a string, unchanged, so it can be used inline.
-# Dies with '"$table" is not a known table type' otherwise, naming 'undef' when
-# nothing was passed.
+# Dies naming it, or 'undef' when nothing was passed, and the known ones otherwise.
 #
 #     $self->_validate_table( $opts{table} ) if defined( $opts{table} );
 sub _validate_table {
 	my ( $self, $table ) = @_;
 
-	if ( !defined($table) || !$KNOWN_TABLE_TYPES{$table} ) {
-		die( '"' . ( defined($table) ? $table : 'undef' ) . '" is not a known table type' );
+	if ( !defined($table) || !$alert_table_for{$table} ) {
+		die(      '"'
+				. ( defined($table) ? $table : 'undef' )
+				. '" is not a known table type; valid: '
+				. join( ', ', map { $_->{key} } @alert_tables ) );
 	}
 
 	return $table;
-}
-
-# The column a table is windowed on in time terms. CAPE has no ingest
-# timestamp; its analysis 'stop' time is the closest analogue, so it stands in
-# everywhere a window or a time value is wanted. The one place this fact lives.
-#
-# Args:
-#
-#   - $table :: the short table type, already validated.
-#
-# Returns: the column name as a string -- 'stop' for cape, 'timestamp' for
-# everything else.
-#
-#     my $time_column = $self->_time_column('cape');    # 'stop'
-sub _time_column {
-	my ( $self, $table ) = @_;
-
-	return $table eq 'cape' ? 'stop' : 'timestamp';
-}
+} ## end sub _validate_table
 
 sub search {
 	my ( $self, %opts ) = @_;
@@ -2146,19 +2166,10 @@ sub search {
 	} else {
 		$opts{table} = 'suricata';
 	}
-	my $table            = 'SuricataAlert';
-	my $default_order_by = 'timestamp';
-	if ( $opts{table} eq 'sagan' ) {
-		$table = 'SaganAlert';
-	} elsif ( $opts{table} eq 'cape' ) {
-		$table            = 'CapeAlert';
-		$default_order_by = 'id';
-	} elsif ( $opts{table} eq 'baphomet' ) {
-		$table = 'BaphometAlert';
-	}
+	my $table = $alert_table_for{ $opts{table} }{source};
 
 	if ( !defined( $opts{order_by} ) ) {
-		$opts{order_by} = $default_order_by;
+		$opts{order_by} = $opts{table} eq 'cape' ? 'id' : 'timestamp';
 	}
 
 	# the columns the selected table really has; used to vet order_by and to
@@ -2187,7 +2198,7 @@ sub search {
 		$opts{order_dir} = 'ASC';
 	}
 
-	my $go_back_column = $self->_time_column( $opts{table} );
+	my $go_back_column = $alert_table_for{ $opts{table} }{time_column};
 
 	# Every filter given becomes a array ref of its values and a blank one is
 	# dropped, so nothing below has to care how it was passed. A signature or the
@@ -2466,7 +2477,7 @@ sub search {
 	# write, and the `lilith shodan_cache` timer is what keeps it current.
 	# cape is skipped for the same reason Lilith::Stats offers it no
 	# enrichment dimensions: a detonation's addresses describe the submitter.
-	if ( $opts{table} =~ /^(?:suricata|sagan|baphomet)$/ ) {
+	if ( $alert_table_for{ $opts{table} }{shodan} ) {
 		my @shodan_clauses;
 		my $shodan_max_cvss;
 
@@ -2559,7 +2570,7 @@ sub search {
 			$search->{'-and'} = [] if !defined( $search->{'-and'} );
 			push( @{ $search->{'-and'} }, @shodan_clauses );
 		}
-	} ## end if ( $opts{table} =~ /^(?:suricata|sagan|baphomet)$/)
+	} ## end if ( $alert_table_for{ $opts{table} }{shodan...})
 
 	# cve: the ids the rule that fired names, out of the cves generated column
 	# -- schema version 16 and suricata only, any other table skipping it the
@@ -2934,7 +2945,7 @@ sub escalate {
 
 	my $dbh = $self->_escalation_dbh;
 
-	my $alert_table = $opts{table} . '_alerts';
+	my $alert_table = $alert_table_for{ $opts{table} }{table};
 
 	# Records one escalation attempt: inserts the escalations row and appends
 	# its ID to the alert row's escalations array in one transaction, so the
@@ -3413,7 +3424,7 @@ sub auto_escalation_preview {
 			{
 				id             => $event->{id},
 				event_id       => $event->{event_id},
-				timestamp      => $event->{ $self->_time_column($table) },
+				timestamp      => $event->{ $alert_table_for{$table}{time_column} },
 				signature      => $event->{signature},
 				classification => $event->{classification},
 				src_ip         => $event->{src_ip},
@@ -3481,7 +3492,7 @@ sub auto_escalate {
 	my @tables
 		= ref( $opts{tables} ) eq 'ARRAY' && @{ $opts{tables} }
 		? @{ $opts{tables} }
-		: ( 'suricata', 'sagan', 'cape', 'baphomet' );
+		: map { $_->{key} } @alert_tables;
 	foreach my $table (@tables) {
 		$self->_validate_table($table);
 	}
@@ -3594,8 +3605,8 @@ sub _auto_escalate_table {
 
 	my $dbh         = $opts{dbh};
 	my $table       = $opts{table};
-	my $alert_table = $table . '_alerts';
-	my $time_column = $self->_time_column($table);
+	my $alert_table = $alert_table_for{$table}{table};
+	my $time_column = $alert_table_for{$table}{time_column};
 
 	# enabled rules scoped to this table
 	my $rules
@@ -3841,11 +3852,7 @@ sub _auto_check_tables {
 	my %seen;
 	my @out;
 	foreach my $table ( @{$tables} ) {
-		if ( !defined($table) || !$KNOWN_TABLE_TYPES{$table} ) {
-			die(      '"'
-					. ( defined($table) ? $table : 'undef' )
-					. '" is not a known table type; valid: suricata, sagan, cape, baphomet' );
-		}
+		$self->_validate_table($table);
 		push( @out, $table ) if !$seen{$table}++;
 	}
 
@@ -4409,10 +4416,9 @@ sub alert_ips {
 	my $seconds = defined $opts{go_back_seconds} ? $opts{go_back_seconds} : 180;
 	die( '"' . $seconds . '" for go_back_seconds is not numeric' ) if $seconds !~ /^[0-9]+$/;
 
-	my @tables = ref $opts{tables} eq 'ARRAY' && @{ $opts{tables} } ? @{ $opts{tables} } : keys %KNOWN_TABLE_TYPES;
+	my @tables = ref $opts{tables} eq 'ARRAY' && @{ $opts{tables} } ? @{ $opts{tables} } : keys(%alert_table_for);
 	for my $table (@tables) {
-		die( '"' . $table . '" is not a known table type; valid: suricata, sagan, cape, baphomet' )
-			unless $KNOWN_TABLE_TYPES{$table};
+		$self->_validate_table($table);
 	}
 
 	my $dbh = $self->_escalation_dbh;
@@ -4422,19 +4428,20 @@ sub alert_ips {
 		# CAPE is windowed on its completion time rather than an ingest time,
 		# the same as everywhere else that reads it -- and that time can lag,
 		# which is the reason to run this with a window wider than its interval.
-		my $time_column = $self->_time_column($table);
+		my $alert_table = $alert_table_for{$table}{table};
+		my $time_column = $alert_table_for{$table}{time_column};
 
 		# host() strips any netmask, so the values line up with the keys
 		# shodan_cache holds. Both columns in one pass over the window.
 		my $sql
 			= 'select distinct host(ip) as ip from ('
 			. ' select src_ip as ip from '
-			. $table
-			. '_alerts where src_ip is not null'
+			. $alert_table
+			. ' where src_ip is not null'
 			. ( $seconds ? ' and ' . $time_column . ' >= now() - (? || \' seconds\')::interval' : '' )
 			. ' union all select dest_ip as ip from '
-			. $table
-			. '_alerts where dest_ip is not null'
+			. $alert_table
+			. ' where dest_ip is not null'
 			. ( $seconds ? ' and ' . $time_column . ' >= now() - (? || \' seconds\')::interval' : '' )
 			. ' ) as both_ends;';
 
@@ -5459,10 +5466,9 @@ sub prune {
 	die( '"' . $batch_size . '" for batch_size is not a positive integer' )
 		if $batch_size !~ /^[0-9]+$/ || $batch_size == 0;
 
-	my @tables = ref $opts{tables} eq 'ARRAY' && @{ $opts{tables} } ? @{ $opts{tables} } : keys %KNOWN_TABLE_TYPES;
+	my @tables = ref $opts{tables} eq 'ARRAY' && @{ $opts{tables} } ? @{ $opts{tables} } : keys(%alert_table_for);
 	for my $table (@tables) {
-		die( '"' . $table . '" is not a known table type; valid: suricata, sagan, cape, baphomet' )
-			unless $KNOWN_TABLE_TYPES{$table};
+		$self->_validate_table($table);
 	}
 
 	my $dbh = $self->_escalation_dbh;
@@ -5471,7 +5477,8 @@ sub prune {
 
 	my %removed;
 	for my $table ( sort @tables ) {
-		my $time_column = $self->_time_column($table);
+		my $alert_table = $alert_table_for{$table}{table};
+		my $time_column = $alert_table_for{$table}{time_column};
 		my $older       = $time_column . ' < ?::timestamptz';
 		my @bind        = ($cutoff);
 		if ( $table eq 'cape' ) {
@@ -5481,7 +5488,7 @@ sub prune {
 
 		if ( $opts{dry_run} ) {
 			( $removed{$table} )
-				= $dbh->selectrow_array( 'select count(*) from ' . $table . '_alerts where ' . $older . ';',
+				= $dbh->selectrow_array( 'select count(*) from ' . $alert_table . ' where ' . $older . ';',
 					undef, @bind );
 			$removed{$table} += 0;
 			next;
@@ -5492,10 +5499,10 @@ sub prune {
 		# table has nothing older left.
 		my $sth
 			= $dbh->prepare( 'delete from '
-				. $table
-				. '_alerts where id in ( select id from '
-				. $table
-				. '_alerts where '
+				. $alert_table
+				. ' where id in ( select id from '
+				. $alert_table
+				. ' where '
 				. $older
 				. ' limit ? );' );
 		$removed{$table} = 0;
@@ -5529,9 +5536,9 @@ sub prune {
 
 		for my $table ( sort keys %removed ) {
 			eval {
-				my ($may_vacuum) = $dbh->selectrow_array( $may_vacuum_sql, undef, $table . '_alerts' );
+				my ($may_vacuum) = $dbh->selectrow_array( $may_vacuum_sql, undef, $alert_table_for{$table}{table} );
 				if ($may_vacuum) {
-					$dbh->do( 'vacuum (analyze) ' . $table . '_alerts;' );
+					$dbh->do( 'vacuum (analyze) ' . $alert_table_for{$table}{table} . ';' );
 				}
 				$vacuum{$table} = $may_vacuum ? 'done' : 'skipped';
 				1;

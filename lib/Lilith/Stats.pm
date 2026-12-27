@@ -2,6 +2,7 @@ package Lilith::Stats;
 
 use strict;
 use warnings;
+use Lilith ();
 use Lilith::DBUtil
 	qw( connect_cached_dbh distinct_by_skip_scan host_or_text_expr local_networks_frag measure_expr skip_scan_viable time_window_clause validate_bucket );
 
@@ -75,24 +76,6 @@ classification column.
 
 =cut
 
-# short type -> real table
-my %TABLE = (
-	suricata => 'suricata_alerts',
-	sagan    => 'sagan_alerts',
-	cape     => 'cape_alerts',
-	baphomet => 'baphomet_alerts',
-);
-
-# The column each table is windowed and time-bucketed on. CAPE has no ingest
-# 'timestamp'; its analysis 'stop' time is the closest analogue and is what
-# search() orders it by.
-my %TIME_COL = (
-	suricata => 'timestamp',
-	sagan    => 'timestamp',
-	cape     => 'stop',
-	baphomet => 'timestamp',
-);
-
 # How many distinct values a skip scan will walk before it stops being worth it.
 # Each value costs one index descent, so a few thousand is still quick, while a
 # column with far more than this is one where reading the rows outright wins.
@@ -165,12 +148,6 @@ my %VIRTUAL = (
 		},
 	},
 );
-
-# Tables whose addresses are worth asking Shodan about, and so the ones the
-# %ENRICH dimensions below are offered for. cape is deliberately absent: a
-# detonation's src_ip is whoever submitted the sample, not an offender, so
-# enriching it would describe the submitter.
-my %ENRICH_TABLE = map { $_ => 1 } qw( suricata sagan baphomet );
 
 # The two ends an alert names, each enriched separately -- which end an outside
 # host lands on is up to the rule that fired, so a source-only view hides every
@@ -756,7 +733,7 @@ sub shodan_coverage {
 	my ( $self, %opts ) = @_;
 
 	my $type = $self->_table( $opts{table} );
-	die( $type . " alerts carry no Shodan enrichment\n" ) unless $ENRICH_TABLE{$type};
+	die( $type . " alerts carry no Shodan enrichment\n" ) unless $Lilith::alert_table_for{$type}{shodan};
 
 	my $side = defined $opts{side} && $opts{side} ne '' ? $opts{side} : 'src';
 	die( '"' . $side . '" is not a known side (src, dest)' . "\n" ) unless $ENRICH_SIDE{$side};
@@ -812,7 +789,7 @@ sub columns {
 	my @cols = keys %{ $DIMENSION{$type} };
 	push( @cols, keys %{ $VIRTUAL{$type} } ) if $VIRTUAL{$type};
 	push( @cols, grep { $DIMENSION{$type}{ $LOCALITY{$_} } } keys %LOCALITY );
-	if ( $ENRICH_TABLE{$type} ) {
+	if ( $Lilith::alert_table_for{$type}{shodan} ) {
 		push(
 			@cols,
 			grep {
@@ -820,7 +797,7 @@ sub columns {
 				( !$enrich->{tables} || $enrich->{tables}{$type} )
 			} keys %ENRICH
 		);
-	} ## end if ( $ENRICH_TABLE{$type} )
+	} ## end if ( $Lilith::alert_table_for{$type}{shodan} )
 	return [ sort @cols ];
 } ## end sub columns
 
@@ -883,7 +860,7 @@ sub _query_ctx {
 	my ( $self, $type, $opts ) = @_;
 
 	my $mins = $self->_minutes( $opts->{go_back_minutes} );
-	my ( $tbl, $tc ) = ( $TABLE{$type}, $TIME_COL{$type} );
+	my ( $tbl, $tc ) = @{ $Lilith::alert_table_for{$type} }{qw( table time_column )};
 
 	my $dbh = $self->_dbh;
 	my $exf = $self->_exclude_frag( $dbh, $type, $opts );
@@ -925,8 +902,8 @@ sub _count_where {
 # Args:
 #
 #   - $dbh :: the handle the timestamps are quoted through, from _dbh.
-#   - $tc :: the column to window on, out of %TIME_COL -- 'timestamp' for every
-#     table but cape, which has only its analysis 'stop' time.
+#   - $tc :: the column to window on, the time_column of the table in
+#     @Lilith::alert_tables.
 #   - $opts :: the caller's option hash ref. Read for 'start' and 'end', each a
 #     timestamp string Postgres can cast, e.g. '2026-08-05 13:00:00'. Both are
 #     optional and either may be given alone.
@@ -1029,8 +1006,7 @@ sub _locality_exprs {
 
 # Check the caller's short table type and hand it back. Everything public here
 # takes the short form ('suricata', not 'suricata_alerts'), and this is the one
-# gate keeping an unchecked request parameter from reaching %TABLE and, through
-# it, the SQL. An undefined or empty type becomes suricata rather than dying,
+# gate keeping an unchecked request parameter from reaching the SQL. An undefined or empty type becomes suricata rather than dying,
 # that being the dashboard's default view.
 #
 # Args:
@@ -1038,23 +1014,23 @@ sub _locality_exprs {
 #   - $type :: the short table type -- 'suricata', 'sagan', 'cape', or
 #     'baphomet'. undef or '' is taken as 'suricata'.
 #
-# Returns: the checked short type as a string, ready to index %TABLE,
-# %TIME_COL, %DIMENSION, and %MEASURE. Dies with '"$type" is not a known table
+# Returns: the checked short type as a string, ready to index
+# %Lilith::alert_table_for, %DIMENSION, and %MEASURE. Dies with '"$type" is not a known table
 # type' for anything outside that set.
 #
-#     my $type = $self->_table( $opts{table} );    # 'suricata'
-#     my $tbl  = $TABLE{$type};                    # 'suricata_alerts'
+#     my $type = $self->_table( $opts{table} );               # 'suricata'
+#     my $tbl  = $Lilith::alert_table_for{$type}{table};    # 'suricata_alerts'
 sub _table {
 	my ( $self, $type ) = @_;
 	$type = 'suricata' unless defined $type && $type ne '';
-	die( '"' . $type . '" is not a known table type' . "\n" ) unless $TABLE{$type};
+	die( '"' . $type . '" is not a known table type' . "\n" ) unless $Lilith::alert_table_for{$type};
 	return $type;
 }
 
 # Check a column a caller wants to group or count by against the ones that table
 # accepts. The real dimensions (%DIMENSION), the computed ones (%VIRTUAL, such
 # as suricata's 'severity' dug out of the raw EVE), and the Shodan enrichment
-# ones (%ENRICH, for the tables in %ENRICH_TABLE) all pass. This is what lets
+# ones (%ENRICH, for the tables with shodan set) all pass. This is what lets
 # the web layer hand a request parameter straight through: an unknown column
 # comes back as a 400, never as SQL.
 #
@@ -1107,7 +1083,7 @@ sub _enrich_for {
 	my ( $self, $type, $col ) = @_;
 
 	my $enrich = defined $col ? $ENRICH{$col} : undef;
-	return undef unless $enrich && $ENRICH_TABLE{$type};
+	return undef unless $enrich && $Lilith::alert_table_for{$type}{shodan};
 	return undef if $enrich->{tables} && !$enrich->{tables}{$type};
 	return $enrich;
 }
@@ -1143,7 +1119,7 @@ sub _enrich_for {
 sub _from_frag {
 	my ( $self, $type, $col ) = @_;
 
-	my $tbl    = $TABLE{$type};
+	my $tbl    = $Lilith::alert_table_for{$type}{table};
 	my $enrich = $self->_enrich_for( $type, $col );
 	return $tbl unless $enrich;
 
@@ -1338,10 +1314,10 @@ sub _value_expr {
 #
 # Args:
 #
-#   - $tbl :: the real table name, out of %TABLE.
+#   - $tbl :: the real table name.
 #   - $col :: the column to count. A real column only -- a virtual one is an
 #     expression with no index to lead with, which the caller checks.
-#   - $tc :: the column the window is on, out of %TIME_COL.
+#   - $tc :: the column the window is on.
 #   - $where :: the window fragment plus any exclusion, already rendered with
 #     quoted literals so it can be spliced into the subquery as-is.
 #

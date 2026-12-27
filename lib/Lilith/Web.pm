@@ -88,25 +88,16 @@ sub startup {
 
 	$self->helper( lilith => sub { $lilith } );
 
-	# The alert tables a page may offer, in display order, as
-	# [ { key => 'suricata', label => 'Suricata' }, ... ]. Single-sourced here so
-	# a new table means one edit rather than one per template: the navbar's Go to
-	# Event picker, the search and dashboard table selects, and the auto
-	# escalation rule scoping all render from this (see partials/_table_options).
-	my @alert_tables = (
-		{ key => 'suricata', label => 'Suricata' },
-		{ key => 'sagan',    label => 'Sagan' },
-		{ key => 'cape',     label => 'CAPE' },
-		{ key => 'baphomet', label => 'Baphomet' },
-	);
-	$self->helper( alert_tables => sub { \@alert_tables } );
+	# The alert tables a page may offer, in display order, of which the templates
+	# use the key and label. The navbar's Go to Event picker, the search and
+	# dashboard table selects, and the auto escalation rule scoping all render
+	# from this (see partials/_table_options).
+	$self->helper( alert_tables => sub { \@Lilith::alert_tables } );
 
 	# Whether a request-supplied table name is one of the alert tables above.
-	# Derived from the same list so a new table needs no second edit; the
-	# controllers all validate through this rather than each keeping its own
+	# The controllers all validate through this rather than each keeping its own
 	# regex of the table names. Tolerant of undef, which is simply not valid.
-	my %is_alert_table = map { $_->{key} => 1 } @alert_tables;
-	$self->helper( valid_alert_table => sub { defined( $_[1] ) && $is_alert_table{ $_[1] } ? 1 : 0 } );
+	$self->helper( valid_alert_table => sub { defined( $_[1] ) && $Lilith::alert_table_for{ $_[1] } ? 1 : 0 } );
 
 	# The columns each alert table may be ordered by, as a table => [columns]
 	# hash ref, derived from %Lilith::alert_columns rather than hand-kept in the
@@ -120,7 +111,7 @@ sub startup {
 	# sort by.
 	my %order_by_columns;
 	foreach my $alert_table ( keys %Lilith::alert_columns ) {
-		my $default = $alert_table eq 'cape' ? 'stop' : 'timestamp';
+		my $default = $Lilith::alert_table_for{$alert_table}{time_column};
 		$order_by_columns{$alert_table}
 			= [ $default, 'id', grep { $_ ne 'raw' && $_ ne $default } @{ $Lilith::alert_columns{$alert_table} } ];
 	}
