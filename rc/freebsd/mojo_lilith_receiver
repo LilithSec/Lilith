@@ -42,10 +42,11 @@ pidfile="/var/run/${name}/pid"
 # rc.subr exports ${name}_env into the command's environment
 mojo_lilith_receiver_env="LILITH_CONFIG=${mojo_lilith_receiver_config}"
 
-# Mojolicious apps run in the foreground; supervise with daemon(8), which drops
-# to the unprivileged user, restarts the worker if it dies, and owns the pid.
+# Mojolicious apps run in the foreground; supervise with daemon(8), which
+# restarts it if it dies, and owns the pid. rc.subr has already changed to
+# ${name}_user by then, so daemon is not told to; it needs to be root to do so.
 command="/usr/sbin/daemon"
-command_args="-P ${pidfile} -r -f -u ${mojo_lilith_receiver_user} \
+command_args="-P ${pidfile} -r -f \
     /usr/local/bin/${name} prefork -l ${mojo_lilith_receiver_listen} ${mojo_lilith_receiver_flags}"
 start_precmd="${name}_precmd"
 
@@ -58,4 +59,9 @@ mojo_lilith_receiver_precmd()
 }
 
 load_rc_config $name
+
+# rc.subr would hand these to daemon(8) as well, which they are not for. They
+# are already in command_args.
+mojo_lilith_receiver_flags=""
+
 run_rc_command "$1"

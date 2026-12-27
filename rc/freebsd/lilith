@@ -11,6 +11,8 @@
 #                                  Set it to "YES" to enable lilith
 # lilith_flags (string):           Set to "" by default.
 # lilith_user (string):            Set to "root" by default.
+# lilith_group (string):           Set to the primary group of lilith_user by
+#                                  default. lilith_user has to be a member of it.
 
 
 . /etc/rc.subr
@@ -23,7 +25,7 @@ load_rc_config $name
 # set defaults
 : ${lilith_enable:=NO}
 : ${lilith_user:="root"}
-: ${lilith_group:="wheel"}
+: ${lilith_group:="$(id -gn "${lilith_user}")"}
 : ${lilith_flags:=""}
 : ${lilith_facility:="daemon"}
 : ${lilith_priority:="debug"}

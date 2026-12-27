@@ -35,6 +35,10 @@ return.
 lilith run [--daemonize] [--user <user>] [--group <group>]
 ```
 
+When started as root, `--group` is the only group it keeps, whatever others
+`--user` is in. So give the one that can read the EVE files, such as `--group
+suricata`.
+
 On a box that only feeds the annals,
 [Lilu](https://github.com/LilithSec/App-Lilu)'s `lilu run` / `lilu extend`
 do the same jobs without the rest of Lilith; see

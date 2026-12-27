@@ -160,8 +160,8 @@ service lilith start
 ```
 
 The systemd unit runs `lilith run` in the foreground (systemd supervises it);
-the FreeBSD script runs `lilith run --daemonize --user $lilith_user --group
-$lilith_group`. Either way the user it runs as needs read access to the
+the FreeBSD script runs `lilith run --daemonize` as `lilith_user`, which is
+root unless set in rc.conf. Either way the user it runs as needs read access to the
 followed EVE files — see the comments in the unit about `User=`/`Group=` —
 and write access to `/var/db/lilith`, where it keeps how far it has read each
 one. Both create that directory themselves; if changing `User=`/`Group=` in the

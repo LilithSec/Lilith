@@ -131,8 +131,8 @@ which is what makes it useful on an address you would rather not probe.
 
 `lilith run` needs read access to the EVE files and the database
 credentials — nothing more. Run it as a dedicated low-privilege user
-(`--user`/`--group` with `--daemonize`) that is in whatever group Suricata
-and Sagan write their logs for. It does not need root once it can read the
+(`--user` with `--daemonize`) and whatever group Suricata and Sagan write
+their logs for (`--group`). It does not need root once it can read the
 logs, and nothing in Lilith ever needs to touch the firewall — accusing and
 punishing are [Baphomet](https://github.com/LilithSec/Baphomet)'s and
 [Ereshkigal](https://github.com/LilithSec/Ereshkigal)'s work.
