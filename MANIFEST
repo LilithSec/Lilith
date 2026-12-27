@@ -118,6 +118,7 @@ t/web-api.t
 t/web-auto-escalation.t
 t/web-dashboard.t
 t/web-escalation.t
+t/web-event-lookup.t
 t/web-helpers.t
 t/web-logs.t
 t/web-referer.t

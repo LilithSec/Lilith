@@ -37,8 +37,8 @@ sub opt_spec {
 	);
 } ## end sub opt_spec
 
-# Refuse the run when neither --id nor --event was given, or when --buffer is
-# not a number.
+# Refuse the run when neither --id nor --event was given, or when --id or
+# --buffer is not a number.
 #
 # --buffer is checked here because it is arithmetic on a timestamp further
 # down, where a non-numeric value would go wrong quietly rather than loudly.
@@ -55,6 +55,10 @@ sub validate_args {
 
 	if ( !defined( $opt->{id} ) && !defined( $opt->{event} ) ) {
 		$self->usage_error('either --id or --event is required for fetching an event');
+	}
+
+	if ( defined( $opt->{id} ) && $opt->{id} !~ /^[0-9]+$/ ) {
+		$self->usage_error( '--id is set to "' . $opt->{id} . '" which is non-numeric' );
 	}
 
 	if ( $opt->{buffer} !~ /^\d+$/ ) {

@@ -871,9 +871,9 @@ sub cape_result {
 # here, so they all agree on what an event looks like and on how a failure to
 # fetch one is reported.
 #
-# The search is run with a year of go_back_minutes. An id is unique on its own,
-# so the time window is only in the way -- without this an event older than the
-# default window would 404 rather than open.
+# The search is run with no time window. An id is unique on its own, so one is
+# only in the way: an event older than it, or a cape one that never finished and
+# so has no time to compare, would not be found.
 #
 # Decoding is best effort at two levels. raw is promoted from its JSON text to
 # a hash ref, and for a baphomet row the EVE record it judged, nested under
@@ -886,7 +886,8 @@ sub cape_result {
 #
 #   - $table :: which alert table to read, one of suricata, sagan, cape, or
 #     baphomet. Passed through to Lilith::search, which rejects anything else.
-#   - $id :: the row id, as it appears in the URL.
+#   - $id :: the row id, as it appears in the URL. Anything but a number is an
+#     error, as search would take some of it for something other than an id.
 #
 # Returns: a two element list, ( $event, $error ).
 #
@@ -908,14 +909,16 @@ sub _load_event {
 	my $event;
 	my $error;
 
+	if ( !defined($id) || $id !~ /^[0-9]+$/ ) {
+		return ( undef, 'invalid id' );
+	}
+
 	eval {
-		# Use a large go_back_minutes to bypass the time window when fetching
-		# a specific event by ID.
 		my $results = $self->lilith->search(
-			table           => $table,
-			id              => [$id],
-			go_back_minutes => 525600,    # ~1 year
-			limit           => 1,
+			table   => $table,
+			id      => [$id],
+			no_time => 1,
+			limit   => 1,
 		);
 		$event = $results->[0];
 
