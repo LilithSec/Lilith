@@ -61,14 +61,6 @@ sub index {
 	# search (Suricata, last 1440 minutes), so results are shown as soon as the
 	# page is pulled up rather than an empty form.
 	{
-		my @src_port  = _split_list( @{ $self->every_param('src_port') } );
-		my @dest_port = _split_list( @{ $self->every_param('dest_port') } );
-		my @gid       = _split_list( @{ $self->every_param('gid') } );
-		my @sid       = _split_list( @{ $self->every_param('sid') } );
-		my @rev       = _split_list( @{ $self->every_param('rev') } );
-		my @malscore  = _split_list( @{ $self->every_param('malscore') } );
-		my @size      = _split_list( @{ $self->every_param('size') } );
-		my @task      = _split_list( @{ $self->every_param('task') } );
 		my @class     = grep { defined($_) && $_ ne '' } @{ $self->every_param('class') };
 		my @class_not = grep { defined($_) && $_ ne '' } @{ $self->every_param('class_not') };
 
@@ -91,6 +83,14 @@ sub index {
 
 		push( @class, map { '!' . $_ } @class_not );
 
+		# every other filter goes by the same name as its query parameter
+		my %filters;
+		foreach my $name ( keys(%Lilith::search_filters) ) {
+			my @values = grep { $_ ne '' } @{ $self->every_param($name) };
+			$filters{$name} = \@values if @values;
+		}
+		$filters{class} = \@class;
+
 		eval {
 			$results = $self->lilith->search(
 				table => $table,
@@ -99,63 +99,17 @@ sub index {
 				# checked box surviving a table switch does not error
 				bucket => $bucket,
 
-				go_back_minutes  => $go_back_minutes,
-				start            => $self->param('start') || undef,
-				end              => $self->param('end')   || undef,
-				order_by         => $order_by,
-				order_dir        => $order_dir,
-				limit            => $limit,
-				offset           => $offset,
-				src_ip           => _param_list( $self, 'src_ip' ),
-				dest_ip          => _param_list( $self, 'dest_ip' ),
-				ip               => _param_list( $self, 'ip' ),
-				port             => _param_list( $self, 'port' ),
-				host             => _param_list( $self, 'host' ),
-				instance_host    => _param_list( $self, 'instance_host' ),
-				instance         => _param_list( $self, 'instance' ),
-				class            => \@class,
-				signature        => _param_list( $self, 'signature' ),
-				subjects         => _param_list( $self, 'subjects' ),
-				app_proto        => _param_list( $self, 'app_proto' ),
-				proto            => _param_list( $self, 'proto' ),
-				in_iface         => _param_list( $self, 'in_iface' ),
-				event_id         => _param_list( $self, 'event_id' ),
-				md5              => _param_list( $self, 'md5' ),
-				sha1             => _param_list( $self, 'sha1' ),
-				sha256           => _param_list( $self, 'sha256' ),
-				subbed_from_ip   => _param_list( $self, 'subbed_from_ip' ),
-				subbed_from_host => _param_list( $self, 'subbed_from_host' ),
-				slug             => _param_list( $self, 'slug' ),
-				pkg              => _param_list( $self, 'pkg' ),
-				target           => _param_list( $self, 'target' ),
-				username         => _param_list( $self, 'username' ),
+				go_back_minutes => $go_back_minutes,
+				start           => $self->param('start') || undef,
+				end             => $self->param('end')   || undef,
+				order_by        => $order_by,
+				order_dir       => $order_dir,
+				limit           => $limit,
+				offset          => $offset,
+				%filters,
 
-				# which side of the deployment's own networks each end sits
-				# on; the CIDR list itself is the config's, not the request's
-				src_locality   => _param_list( $self, 'src_locality' ),
-				dest_locality  => _param_list( $self, 'dest_locality' ),
+				# the CIDR list itself is the config's, not the request's
 				local_networks => $self->local_networks,
-
-				# what the Shodan cache says about the alert's ends, and the
-				# ids the rule names -- the enrichment filters
-				shodan_src_tag    => _param_list( $self, 'shodan_src_tag' ),
-				shodan_dest_tag   => _param_list( $self, 'shodan_dest_tag' ),
-				shodan_src_known  => _param_list( $self, 'shodan_src_known' ),
-				shodan_dest_known => _param_list( $self, 'shodan_dest_known' ),
-				shodan_src_cvss   => _param_list( $self, 'shodan_src_cvss' ),
-				shodan_dest_cvss  => _param_list( $self, 'shodan_dest_cvss' ),
-				cve               => _param_list( $self, 'cve' ),
-
-				shodan_src_cve_match  => _param_list( $self, 'shodan_src_cve_match' ),
-				shodan_dest_cve_match => _param_list( $self, 'shodan_dest_cve_match' ),
-				src_port              => \@src_port,
-				dest_port             => \@dest_port,
-				gid                   => \@gid,
-				sid                   => \@sid,
-				rev                   => \@rev,
-				malscore              => \@malscore,
-				size                  => \@size,
-				task                  => \@task,
 			);
 		};
 		$error = $@ if $@;
@@ -312,57 +266,5 @@ sub filter_values {
 		}
 	);
 } ## end sub filter_values
-
-# Flatten the values submitted for a numeric filter into the list
-# Lilith::search wants. The filter fields are multi valued, so a filter arrives
-# as one query parameter per value, but a value may itself still be a comma
-# separated list -- both because that is what the fields accepted before and
-# because someone may paste one in. Whitespace either side of a comma is
-# dropped, so the spacing someone typed does not become part of a value. Plain
-# function, not a method.
-#
-# Args:
-#
-#   - @values :: the values as submitted, e.g. ( '22', '80' ) or ( '22, 80' ).
-#     An empty list, or values that are undef or empty, mean the filter was
-#     left blank.
-#
-# Returns: the values as a flat list, or the empty list for a blank field -- so
-# the caller can assign straight into a filter hash and have a blank field add
-# nothing rather than an empty-string filter that would match nothing.
-#
-#     _split_list('22, 80');       # ( '22', '80' )
-#     _split_list( '22', '80' );   # ( '22', '80' )
-#     _split_list('');             # ()
-sub _split_list {
-	return grep { $_ ne '' } map { split( /\s*,\s*/, $_ ) } grep { defined($_) && $_ ne '' } @_;
-}
-
-# Every value submitted for a filter, as the argument Lilith::search takes for
-# it. The filter fields are multi valued -- one query parameter per value -- so
-# a filter that used to be one string is now a list, which the search side ORs
-# the positives of and ANDs the negations of. Plain function, not a method.
-#
-# Args:
-#
-#   - $controller :: the controller the request is on, for reading the
-#     parameters. $self at every call site.
-#
-#   - $name :: the query parameter, e.g. 'instance'.
-#
-# Returns: an array ref of the non-empty values, or undef when the filter was
-# left blank -- Lilith::search skips an undef filter, so a blank field adds
-# nothing to the query.
-#
-#     _param_list( $self, 'instance' );
-#     # on /search?instance=nibbles0%25&instance=inari-pie
-#     # [ 'nibbles0%', 'inari-pie' ]
-sub _param_list {
-	my ( $controller, $name ) = @_;
-
-	my @values = grep { defined($_) && $_ ne '' } @{ $controller->every_param($name) };
-
-	return @values ? \@values : undef;
-}
 
 1;

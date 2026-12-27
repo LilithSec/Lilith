@@ -152,6 +152,34 @@ our %class_map = (
 # narrows this further.
 my %BAPHOMET_EVENT_TYPES = map { $_ => 1 } qw( found banish noted alert sighting sighted );
 
+# Every filter search() takes and what kind it is. search() builds its query from
+# this, and the web and CLI pass on whatever is named here.
+#
+# - address :: a inet column of the same name.
+# - number :: a numeric column of the same name.
+# - string :: a text column, of the same name other than for class.
+# - other :: has code of its own in search().
+# - subjects :: as other, but a value may have commas in it.
+#
+# All but string and subjects take comma separated values.
+our %search_filters = (
+	( map { $_ => 'address' } qw( src_ip dest_ip subbed_from_ip ) ),
+	( map { $_ => 'number' } qw( src_port dest_port gid sid rev id size malscore task ) ),
+	(
+		map { $_ => 'string' }
+			qw( host instance_host instance class signature app_proto proto in_iface
+			event_id md5 sha1 sha256 url url_hostname slug pkg subbed_from_host
+			event_type username target )
+	),
+	(
+		map { $_ => 'other' }
+			qw( ip port src_locality dest_locality cve
+			shodan_src_tag shodan_src_known shodan_src_cvss shodan_src_cve_match
+			shodan_dest_tag shodan_dest_known shodan_dest_cvss shodan_dest_cve_match )
+	),
+	subjects => 'subjects',
+);
+
 # The known alert table types; anything naming a table must be one of these.
 my %KNOWN_TABLE_TYPES = map { $_ => 1 } qw( suricata sagan cape baphomet );
 
@@ -1627,6 +1655,10 @@ does this.
     - order_dir :: Direction to order.
       Default :: ASC
 
+The filters below are all listed in C<%Lilith::search_filters>, along with the
+kind each is. Each may be given one value or an array of them. Other than for
+the string items and subjects, a value may also be a comma separated list.
+
 Below are the address items. A '!' prefix negates one, but unlike the string
 items a '%' does not make it a LIKE: these columns are inet, which LIKE does
 not apply to, so a '%' is matched as part of the value.
@@ -1638,8 +1670,7 @@ not apply to, so a '%' is matched as part of the value.
     # will become "and src_ip = '192.168.1.2'"
     src_ip => '192.168.1.2',
 
-Below are a list of numeric items. Several values may be given, as an array,
-a comma separated string, or both. Plain numbers are ORed together. Ones
+Below are a list of numeric items. Plain numbers are ORed together. Ones
 prefixed with '!', which negates, or with <, <=, >, or >= are each ANDed, so
 two of the latter make a range. Only malscore may have a decimal part.
 
@@ -1695,9 +1726,8 @@ a LIKE.
     # will become "and instance not like '%foo'"
     instance => '!%foo',
 
-Any string or address item may also be given an array, which reads as "any
-of these, none of those": positive items are ORed together while negated
-items are ANDed.
+Several values for a string or address item read as "any of these, none of
+those": positive items are ORed together while negated items are ANDed.
 
     # will become "and class in ( 'foo', 'bar' )"
     class => ['foo', 'bar'],
@@ -1719,9 +1749,8 @@ Below are complex items.
 Each matches either the source or destination column. A plain value is
 ORed across the two columns; a '!'-negated value is ANDed (so it must be
 absent from both sides). port additionally accepts the numeric comparison
-operators (<, <=, >, >=). Several values may be given at once, either as an
-arrayref or as a comma separated string; positive items are ORed together
-and negated items are ANDed.
+operators (<, <=, >, >=). Positive items are ORed together and negated items
+are ANDed.
 
     # will become "and ( src_ip = '192.168.1.2' or dest_ip = '192.168.1.2' )"
     ip => '192.168.1.2'
@@ -1963,10 +1992,9 @@ sub _string_filter_clauses {
 	return @clauses;
 } ## end sub _string_filter_clauses
 
-# Flatten a filter's submitted value or values into the non-blank list, the
-# shared first step of the enrichment filters below: a filter may arrive as a
-# scalar or an array ref, and blanks mean "left empty" rather than "match
-# empty". Plain function, not a method.
+# Flatten a filter's submitted value or values into the non-blank list: a filter
+# may arrive as a scalar or an array ref, and blanks mean "left empty" rather
+# than "match empty". Plain function, not a method.
 #
 # Args:
 #
@@ -2128,6 +2156,21 @@ sub search {
 
 	my $go_back_column = $self->_time_column( $opts{table} );
 
+	# Every filter given becomes a array ref of its values and a blank one is
+	# dropped, so nothing below has to care how it was passed. A signature or the
+	# JSON of subjects may have commas of its own, so those kinds are not split.
+	foreach my $name ( keys(%search_filters) ) {
+		my @values = _filter_values( $opts{$name} );
+		if ( $search_filters{$name} ne 'string' && $search_filters{$name} ne 'subjects' ) {
+			@values = grep { $_ ne '' } map { split( /\s*,\s*/, $_ ) } @values;
+		}
+		if (@values) {
+			$opts{$name} = \@values;
+		} else {
+			delete( $opts{$name} );
+		}
+	} ## end foreach my $name ( keys(%search_filters) )
+
 	my $schema = Lilith::Schema->connect( $self->{dsn}, $self->{user}, $self->{pass}, );
 
 	# Time window on the type's time column. An explicit start and/or end (any
@@ -2157,30 +2200,25 @@ sub search {
 	}
 
 	#
-	# add address items
+	# add address and string items
 	#
 
-	# These are inet columns, so unlike the string items below a '%' is not a
-	# LIKE -- it is matched as part of the value.
-	my @addresses = ( 'src_ip', 'dest_ip', 'subbed_from_ip' );
+	foreach my $name ( sort( keys(%search_filters) ) ) {
+		my $type   = $search_filters{$name};
+		my $column = $name eq 'class' ? 'classification' : $name;
+		next if !defined( $opts{$name} ) || !$table_has_column{$column};
+		next if $type ne 'address' && $type ne 'string';
 
-	foreach my $item (@addresses) {
-		if ( defined( $opts{$item} ) && $table_has_column{$item} ) {
-			my @clauses = _string_filter_clauses( $item, $opts{$item}, 0 );
-			if ( defined( $clauses[0] ) ) {
-				$search->{'-and'} = [] if !defined( $search->{'-and'} );
-				push( @{ $search->{'-and'} }, @clauses );
-			}
-		}
-	}
+		# LIKE does not apply to inet columns, so for those a '%' is matched as
+		# part of the value
+		push( @{ $search->{'-and'} }, _string_filter_clauses( $column, $opts{$name}, $type eq 'string' ) );
+	} ## end foreach my $name ( sort( keys(%search_filters) ...))
 
 	#
 	# add numeric items
 	#
 
-	my @numeric = ( 'src_port', 'dest_port', 'gid', 'sid', 'rev', 'id', 'size', 'malscore', 'task' );
-
-	foreach my $item (@numeric) {
+	foreach my $item ( grep { $search_filters{$_} eq 'number' } sort( keys(%search_filters) ) ) {
 		if ( defined( $opts{$item} ) && $table_has_column{$item} ) {
 			# malscore is the one column of these that is not a integer
 			my $number_regex = $item eq 'malscore' ? qr/[0-9]+(?:\.[0-9]+)?/ : qr/[0-9]+/;
@@ -2188,7 +2226,7 @@ sub search {
 			# process each item
 			my @equals;    # plain numbers, any one of which will do
 			my @found;     # everything else, all of which have to hold
-			foreach my $arg ( map { split( /,/, $_ ) } _filter_values( $opts{$item} ) ) {
+			foreach my $arg ( @{ $opts{$item} } ) {
 				$arg =~ s/[\ \t]//g;
 
 				my $equality = '=';
@@ -2219,8 +2257,7 @@ sub search {
 					$number   = $arg;
 				} elsif ( $arg =~ /^$/ ) {
 
-					# only exists for skipping when some one has passes something starting
-					# with a ,, ending with a,, or with ,, in it.
+					# only exists for skipping one that was nothing but whitespace
 				} else {
 					# if we get here, it means we don't have a valid use case for what ever was passed and should error
 					die( '"' . $arg . '" does not appear to be a valid item for a numeric search for the ' . $item );
@@ -2231,7 +2268,7 @@ sub search {
 					# the undef is an "or is null", as a comparison to NULL is never true
 					push( @found, $equality eq '!=' ? [ { '!=' => $number }, undef ] : { $equality => $number } );
 				}
-			} ## end foreach my $arg ( map { split( /,/, $_ ) } _filter_values...)
+			} ## end foreach my $arg ( @{ $opts{$item} } )
 			if (@equals) {
 				unshift( @found, @equals > 1 ? { '-in' => \@equals } : { '=' => $equals[0] } );
 			}
@@ -2245,18 +2282,13 @@ sub search {
 				$search->{$item} = [ '-and' => @found ];
 			}
 		} ## end if ( defined( $opts{$item} ) && $table_has_column...)
-	} ## end foreach my $item (@numeric)
+	} ## end foreach my $item ( grep { $search_filters{$_} eq...})
 
 	#
 	# more complex items
 	#
 
-	if (   defined( $opts{ip} )
-		&& ( ref( $opts{ip} ) eq 'ARRAY' || $opts{ip} ne '' )
-		&& $table_has_column{src_ip}
-		&& $table_has_column{dest_ip} )
-	{
-		my @tokens = ref $opts{ip} eq 'ARRAY' ? @{ $opts{ip} } : split( /\s*,\s*/, $opts{ip} );
+	if ( defined( $opts{ip} ) && $table_has_column{src_ip} && $table_has_column{dest_ip} ) {
 
 		# Positive addresses are ORed across src/dest and across items; a
 		# '!'-negated address must be absent on BOTH sides, so it becomes an
@@ -2265,8 +2297,7 @@ sub search {
 		# being an "or is null".
 		my @positive;
 		my @negative;
-		foreach my $token (@tokens) {
-			next if !defined($token) || $token eq '';
+		foreach my $token ( @{ $opts{ip} } ) {
 			if ( $token =~ s/^\!// ) {
 				push( @negative,
 					{ '-and' => [ { src_ip => [ { '!=' => $token }, undef ] }, { dest_ip => [ { '!=' => $token }, undef ] } ] }
@@ -2283,14 +2314,9 @@ sub search {
 			push( @{ $search->{'-and'} }, { '-or' => \@positive } ) if @positive;
 			push( @{ $search->{'-and'} }, @negative );
 		}
-	} ## end if ( defined( $opts{ip} ) && ( ref( $opts{...})))
+	} ## end if ( defined( $opts{ip} ) && $table_has_column...)
 
-	if (   defined( $opts{port} )
-		&& ( ref( $opts{port} ) eq 'ARRAY' || $opts{port} ne '' )
-		&& $table_has_column{src_port}
-		&& $table_has_column{dest_port} )
-	{
-		my @tokens = ref $opts{port} eq 'ARRAY' ? @{ $opts{port} } : split( /\s*,\s*/, $opts{port} );
+	if ( defined( $opts{port} ) && $table_has_column{src_port} && $table_has_column{dest_port} ) {
 
 		# Positive ports are ORed across src/dest and across items; a negated
 		# port must be absent on BOTH sides, so it becomes an AND
@@ -2298,7 +2324,7 @@ sub search {
 		# ip above, a side with no port, such as for ICMP, does not have it.
 		my @positive;
 		my @negative;
-		foreach my $token (@tokens) {
+		foreach my $token ( @{ $opts{port} } ) {
 			$token =~ s/[\ \t]//g;
 			next if $token eq '';
 
@@ -2339,7 +2365,7 @@ sub search {
 			} else {
 				push( @positive, { src_port => { $equality => $number } }, { dest_port => { $equality => $number } } );
 			}
-		} ## end foreach my $token (@tokens)
+		} ## end foreach my $token ( @{ $opts{port} } )
 
 		if ( @positive || @negative ) {
 			if ( !defined( $search->{'-and'} ) ) {
@@ -2348,39 +2374,7 @@ sub search {
 			push( @{ $search->{'-and'} }, { '-or' => \@positive } ) if @positive;
 			push( @{ $search->{'-and'} }, @negative );
 		}
-	} ## end if ( defined( $opts{port} ) && ( ref( $opts...)))
-
-	#
-	# handle string items
-	#
-
-	# cape has no classification column, so any class filter -- including the
-	# web UI's default "Generic Protocol Command Decode" exclusion -- does not
-	# apply to it and would otherwise produce a "column does not exist" error.
-	if ( defined( $opts{class} ) && $table_has_column{classification} ) {
-		my @clauses = _string_filter_clauses( 'classification', $opts{class}, 1 );
-		if ( defined( $clauses[0] ) ) {
-			$search->{'-and'} = [] if !defined( $search->{'-and'} );
-			push( @{ $search->{'-and'} }, @clauses );
-		}
-	}
-
-	my @strings = (
-		'host',         'instance_host', 'instance', 'signature',
-		'app_proto',    'proto',         'in_iface', 'event_id',
-		'md5',          'sha1',          'sha256',   'url',
-		'url_hostname', 'slug',          'pkg',      'subbed_from_host',
-		'event_type',   'username',      'target'
-	);
-	foreach my $item (@strings) {
-		if ( defined( $opts{$item} ) && $table_has_column{$item} ) {
-			my @clauses = _string_filter_clauses( $item, $opts{$item}, 1 );
-			if ( defined( $clauses[0] ) ) {
-				$search->{'-and'} = [] if !defined( $search->{'-and'} );
-				push( @{ $search->{'-and'} }, @clauses );
-			}
-		}
-	}
+	} ## end if ( defined( $opts{port} ) && $table_has_column...)
 
 	# subjects, as the POD above lays out. The whole-set form is jsonb
 	# equality on raw->'subject_vars' -- exactly the key bucketing partitions

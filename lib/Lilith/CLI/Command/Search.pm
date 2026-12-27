@@ -25,6 +25,9 @@ sub abstract { 'search the database' }
 # filter naming a column the chosen table lacks, so --malscore against suricata
 # is ignored rather than an error, which is what lets the web UI hand its
 # suricata-shaped form at any table.
+#
+# The first name of each filter is the one it has in %Lilith::search_filters,
+# which is how execute finds it.
 sub opt_spec {
 	my ($class) = @_;
 	return (
@@ -38,34 +41,41 @@ sub opt_spec {
 		[ 'bucket',      'baphomet only: compress rows sharing an instance, signature, and subjects to the newest' ],
 		[ 'columns=s',   'comma separated list of columns' ],
 		[ 'columnset=s', 'named column set', { default => 'default' } ],
-		[ 'si=s',             'source IP' ],
-		[ 'di=s',             'destination IP' ],
-		[ 'ip=s',             'IP, either source or destination' ],
-		[ 'sp=s@',            'source port' ],
-		[ 'dp=s@',            'destination port' ],
-		[ 'p=s',              'port, either source or destination' ],
-		[ 'host=s',           'host' ],
-		[ 'ih=s',             'instance host' ],
-		[ 'i=s',              'instance' ],
-		[ 'c=s@',             'classification' ],
-		[ 'class_not|cN=s@',  'classification to exclude; appended to the class list with a leading !' ],
-		[ 'class_like|cl=s@', 'classification to match using like; wrapped in % unless the value contains one' ],
-		[ 's=s',              'signature' ],
-		[ 'if=s',             'in interface' ],
-		[ 'proto=s',          'proto' ],
-		[ 'ap=s',             'app proto' ],
-		[ 'gid=s@',           'GID' ],
-		[ 'sid=s@',           'SID' ],
-		[ 'rev=s@',           'rev' ],
-		[ 'subip=s',          'the IP the sample was submitted from' ],
-		[ 'subhost=s',        'the host the sample was submitted from' ],
-		[ 'slug=s',           'the slug it was submitted with' ],
-		[ 'pkg=s',            'the detonation package used with CAPEv2' ],
-		[ 'malscore=s@',      'the malscore of the sample' ],
-		[ 'size=s@',          'the size of the sample' ],
-		[ 'target=s',         'the detonation target' ],
-		[ 'task=s@',          'the task ID of the run' ],
-		[ 'user=s',           'the username the line was about' ],
+		[ 'src_ip|si=s',            'source IP' ],
+		[ 'dest_ip|di=s',           'destination IP' ],
+		[ 'ip=s',                   'IP, either source or destination' ],
+		[ 'src_port|sp=s@',         'source port' ],
+		[ 'dest_port|dp=s@',        'destination port' ],
+		[ 'port|p=s',               'port, either source or destination' ],
+		[ 'host=s',                 'host' ],
+		[ 'instance_host|ih=s',     'instance host' ],
+		[ 'instance|i=s',           'instance' ],
+		[ 'class|c=s@',             'classification' ],
+		[ 'class_not|cN=s@',        'classification to exclude; appended to the class list with a leading !' ],
+		[ 'class_like|cl=s@',       'classification to match using like; wrapped in % unless the value contains one' ],
+		[ 'signature|s=s',          'signature' ],
+		[ 'in_iface|if=s',          'in interface' ],
+		[ 'proto=s',                'proto' ],
+		[ 'app_proto|ap=s',         'app proto' ],
+		[ 'gid=s@',                 'GID' ],
+		[ 'sid=s@',                 'SID' ],
+		[ 'rev=s@',                 'rev' ],
+		[ 'subbed_from_ip|subip=s', 'the IP the sample was submitted from' ],
+		[ 'subbed_from_host|subhost=s', 'the host the sample was submitted from' ],
+		[ 'slug=s',                     'the slug it was submitted with' ],
+		[ 'pkg=s',                      'the detonation package used with CAPEv2' ],
+		[ 'malscore=s@',                'the malscore of the sample' ],
+		[ 'size=s@',                    'the size of the sample' ],
+		[ 'target=s',                   'the detonation target' ],
+		[ 'task=s@',                    'the task ID of the run' ],
+		[ 'event_id=s',                 'event ID' ],
+		[ 'event_type=s',               'the judgment type (baphomet)' ],
+		[ 'md5=s',                      'MD5 of the sample' ],
+		[ 'sha1=s',                     'SHA1 of the sample' ],
+		[ 'sha256=s',                   'SHA256 of the sample' ],
+		[ 'url=s',                      'the URL the sample came from' ],
+		[ 'url_hostname=s',             'the hostname in that URL' ],
+		[ 'username|user=s',            'the username the line was about' ],
 		[
 			'subjects=s@',
 			"subject vars: JSON for the whole set, VAR=value or bare VAR for one (! negates), 'none' for none (baphomet)"
@@ -114,7 +124,7 @@ sub execute {
 	my $column_set = $opt->{columnset};
 
 	# class may be given multiple times and/or comma separated
-	my @class = @{ $opt->{c} // [] };
+	my @class = @{ $opt->{class} // [] };
 	@class = split( /\s*,\s*/, join( ',', @class ) );
 
 	# --cN excludes a class via the leading ! Lilith::search supports
@@ -131,70 +141,30 @@ sub execute {
 		push( @class, $class_like_value );
 	}
 
-	# The shodan/cve/locality filters may be given multiple times and/or comma
-	# separated, the same as class. Only the ones actually used go into the
-	# search, so a blank one adds nothing.
-	my %enrich_filter;
-	foreach my $enrich_name (
-		qw( shodan_src_tag shodan_dest_tag shodan_src_known
-		shodan_dest_known shodan_src_cvss shodan_dest_cvss cve
-		shodan_src_cve_match shodan_dest_cve_match
-		src_locality dest_locality )
-		)
-	{
-		my @values = split( /\s*,\s*/, join( ',', @{ $opt->{$enrich_name} // [] } ) );
-		$enrich_filter{$enrich_name} = \@values if @values;
-	} ## end foreach my $enrich_name ( qw( shodan_src_tag shodan_dest_tag shodan_src_known...))
-
-	# what the locality filters judge against -- the config's networks, the
-	# same list the dashboard dimensions read
-	my $toml = $self->config;
-	$enrich_filter{local_networks} = $toml->{local_networks}
-		if ref $toml->{local_networks} eq 'ARRAY' && @{ $toml->{local_networks} };
+	# the rest are passed on as given, search() dropping the unused ones and
+	# splitting the comma separated ones
+	my %filters = map { $_ => $opt->{$_} } keys(%Lilith::search_filters);
+	$filters{class} = \@class;
 
 	#
 	# run the search
 	#
 	my $returned = $lilith->search(
-		%enrich_filter,
+		%filters,
+
+		# which side of the config's own networks an address is on
+		local_networks => $self->config->{local_networks},
 
 		# baphomet only; Lilith::search ignores it elsewhere, like a filter
 		# naming a column the table lacks
 		bucket => $opt->{bucket},
 
-		src_ip           => $opt->{si},
-		src_port         => $opt->{sp} // [],
-		dest_ip          => $opt->{di},
-		dest_port        => $opt->{dp} // [],
-		ip               => $opt->{ip},
-		port             => $opt->{p},
-		table            => $table,
-		host             => $opt->{host},
-		instance_host    => $opt->{ih},
-		instance         => $opt->{i},
-		class            => \@class,
-		signature        => $opt->{s},
-		app_proto        => $opt->{ap},
-		proto            => $opt->{proto},
-		gid              => $opt->{gid} // [],
-		sid              => $opt->{sid} // [],
-		rev              => $opt->{rev} // [],
-		order_by         => $opt->{order},
-		order_dir        => $opt->{orderdir},
-		limit            => $opt->{limit},
-		offset           => $opt->{offset},
-		go_back_minutes  => $opt->{m},
-		subbed_from_ip   => $opt->{subip},
-		subbed_from_host => $opt->{subhost},
-		slug             => $opt->{slug},
-		pkg              => $opt->{pkg},
-		in_iface         => $opt->{if},
-		malscore         => $opt->{malscore} // [],
-		size             => $opt->{size}     // [],
-		target           => $opt->{target},
-		task             => $opt->{task} // [],
-		username         => $opt->{user},
-		subjects         => $opt->{subjects} // [],
+		table           => $table,
+		order_by        => $opt->{order},
+		order_dir       => $opt->{orderdir},
+		limit           => $opt->{limit},
+		offset          => $opt->{offset},
+		go_back_minutes => $opt->{m},
 	);
 
 	#

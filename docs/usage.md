@@ -76,8 +76,9 @@ Most filters share a small grammar: an **integer** option takes a comma
 separated list or may be repeated, each item negatable with a `!` prefix or
 led by `<`, `<=`, `>`, or `>=`; a **string** option may match via SQL LIKE
 (`%` wildcards) and negate with `!`; positive values are ORed together and
-negated ones ANDed. A negated value keeps alerts that have nothing in that
-field, so `--ip '!192.0.2.1'` still shows one with no destination address.
+negated ones ANDed. An **IP** option also takes a comma separated list. A
+negated value keeps alerts that have nothing in that field, so
+`--ip '!192.0.2.1'` still shows one with no destination address.
 
 Comparisons on an integer option are ANDed as well, so `--dp '>=1000,<2000'`
 is a range. On `-p`, a complex integer, they are ORed like any other positive
@@ -97,7 +98,9 @@ value.
 | `-c`    | classification; may be given several times or comma separated | string |
 | `-s`    | signature                                 | string          |
 | `--if`  | in interface                              | string          |
+| `--proto` | proto                                   | string          |
 | `--ap`  | app proto                                 | string          |
+| `--event_id` | event ID                             | string          |
 | `--gid` / `--sid` / `--rev` | rule gid / sid / rev      | integer         |
 
 And for the `cape` table:
@@ -111,11 +114,15 @@ And for the `cape` table:
 | `--target`   | the detonation target                 |
 | `--task`     | the task ID of the run                |
 | `--subip` / `--subhost` | the IP / host it was submitted from |
+| `--md5` / `--sha1` / `--sha256` | a hash of the sample  |
+| `--url` / `--url_hostname` | the URL of the sample / the hostname in it |
 
 And for the `baphomet` table:
 
 | switch       | matches                              |
 |--------------|---------------------------------------|
+| `--event_type` | the kind of judgment, e.g. `banish`  |
+| `--user`     | the username it was about             |
 | `--subjects` | subject vars. JSON matches the whole set structurally; `VAR=value` matches one var (`%` for LIKE), a bare `VAR` its presence, `!` negating either; `none` matches records with no subject vars |
 
 Suricata, Sagan, and Baphomet searches can also filter on what the

@@ -94,6 +94,7 @@
 %           { name => 'sid',       label => 'SID',  suggest => 1 },
 %           { name => 'rev',       label => 'Rev' },
 %           { name => 'event_id',  label => 'Event ID', width => 3 },
+%           { name => 'event_type', label => 'Event Type', tables => 'baphomet', suggest => 1 },
 %           { name => 'username',  label => 'User', tables => 'baphomet', suggest => 1 },
 %           # the subject vars as JSON, matched structurally ('none' for
 %           # records with none) -- what a bucket's Count link drills in by
@@ -127,6 +128,8 @@
 %           { name => 'task',             label => 'Task ID' },
 %           { name => 'subbed_from_ip',   label => 'Subbed From IP' },
 %           { name => 'subbed_from_host', label => 'Subbed From Host' },
+%           { name => 'url',              label => 'URL' },
+%           { name => 'url_hostname',     label => 'URL Hostname', suggest => 1 },
 %           { name => 'md5',              label => 'MD5' },
 %           { name => 'sha1',             label => 'SHA1' },
 %           { name => 'sha256',           label => 'SHA256', width => 3 },

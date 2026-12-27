@@ -330,8 +330,8 @@ sub _make_app {
 	is_deeply( $captured{instance}, [ 'nibbles0%', 'inari-pie' ], 'both instance values reach search()' );
 	is_deeply(
 		$captured{src_port},
-		[ '22', '80', '443' ],
-		'a numeric filter takes both several values and a comma separated one'
+		[ '22', '80,443' ],
+		'a comma separated value is left for search() to split'
 	);
 
 	$t->get_ok('/search?search=1&instance=&instance=inari-pie')->status_is( 200, 'a blank value renders 200' );

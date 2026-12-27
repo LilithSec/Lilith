@@ -150,6 +150,8 @@ Revision history for Lilith
 		   are then vacuumed unless prune_vacuum or --no-vacuum says
 		   otherwise. rc/ has a daily cron.d entry and systemd timer
 		   for it.
+		 - lilith search: add --event_id, --event_type, --md5, --sha1,
+		   --sha256, --url, and --url_hostname.
 		 - Add db_size() and lilith db_size, showing the rows and size
 		   on disk of each table.
 		 - lilith run: log via Log::Drek, so syslog being unreachable
