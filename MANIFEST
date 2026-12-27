@@ -90,6 +90,7 @@ t/lilith-cvedb.t
 t/lilith-db-size.t
 t/lilith-esc-cli.t
 t/lilith-eve-instances.t
+t/lilith-extend.t
 t/lilith-fork-dbh.t
 t/lilith-insert-alert.t
 t/lilith-migrate-cli.t

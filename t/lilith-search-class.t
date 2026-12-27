@@ -191,6 +191,20 @@ my @given = ('!22');
 port_search( \@given );
 is_deeply( \@given, ['!22'], 'what was passed is not changed' );
 
+$captured_search = undef;
+$lilith->search( table => 'cape', malscore => '>=7.5,!8.25' );
+is_deeply(
+	$captured_search->{malscore},
+	[ '-and' => { '>=' => '7.5' }, [ { '!=' => '8.25' }, undef ] ],
+	'malscore takes decimals'
+);
+foreach my $bad ( '7.', '.5', '7.5.1' ) {
+	eval { $lilith->search( table => 'cape', malscore => $bad ); };
+	like( $@, qr/does not appear to be a valid item/, 'but not ' . $bad );
+}
+eval { port_search('22.5'); };
+like( $@, qr/"22.5" does not appear to be a valid item/, 'and a integer column does not take them' );
+
 # Confirm the generated SQL actually excludes a negated port, end to end.
 {
 	require SQL::Abstract;

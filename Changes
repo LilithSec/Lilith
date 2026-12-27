@@ -12,6 +12,9 @@ Revision history for Lilith
 		 - search(): fix multi-value numeric filters being ORed instead
 		   of ANDed, so e.g. dest_port "!22, !443" filtered nothing.
 		   Plain numbers are ORed, and all may be comma separated.
+		   malscore takes decimals.
+		 - extend: actually apply the class_ignore and sid_ignore
+		   options and their per-type versions.
 		 - search(): the port and ip filters take '!' negation, the
 		   comparison operators, and comma separated values.
 		 - search(): an explicit start/end window as an alternative to

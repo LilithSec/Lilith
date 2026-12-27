@@ -49,6 +49,10 @@ my $lilith3 = Lilith->new(
 );
 is_deeply( $lilith3->{sid_ignore}, \@sids, 'sid_ignore array is stored correctly' );
 
+# one on its own is taken as a list of one
+is_deeply( Lilith->new( dsn => 'dbi:Pg:dbname=test', class_ignore => 'Spam' )->{class_ignore},
+	['Spam'], 'a single class_ignore is wrapped in a array' );
+
 # class_map is populated
 ok( exists $lilith->{class_map},                  'class_map is populated' );
 ok( scalar( keys %{ $lilith->{class_map} } ) > 0, 'class_map has entries' );

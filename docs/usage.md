@@ -102,7 +102,7 @@ And for the `cape` table:
 |--------------|---------------------------------------|
 | `--slug`     | the slug it was submitted with        |
 | `--pkg`      | the detonation package                |
-| `--malscore` | the malscore of the sample            |
+| `--malscore` | the malscore of the sample; an integer option that also takes decimals, e.g. `>=7.5` |
 | `--size`     | the size of the sample                |
 | `--target`   | the detonation target                 |
 | `--task`     | the task ID of the run                |

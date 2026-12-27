@@ -26,7 +26,8 @@ most of the web-only settings simply do nothing for the others.
 ### Extend ignores
 
 These trim noise from the LibreNMS extend (`lilith extend`); they do not
-keep anything out of the database.
+keep anything out of the database. A classification may be given by its full
+name, in any case, or exactly as the short name `lilith class_map` shows for it.
 
 | key                      | description                                        |
 |--------------------------|-----------------------------------------------------|

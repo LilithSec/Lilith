@@ -262,6 +262,8 @@ sub new {
 	{
 		if ( !defined( $opts{$ignore_option} ) ) {
 			$opts{$ignore_option} = [];
+		} elsif ( ref( $opts{$ignore_option} ) ne 'ARRAY' ) {
+			$opts{$ignore_option} = [ $opts{$ignore_option} ];
 		}
 	}
 
@@ -1367,6 +1369,11 @@ sub run {
 		                       go_back_minutes=>5,
 	                          );
 
+Alerts matching the C<sid_ignore> and C<class_ignore> options of L</new>, or
+the ones of those just for Suricata or Sagan, are left out of every count. A
+class may be given by its full name, in any case, or by its short one as
+C<get_short_class> returns it, which has to match exactly.
+
 =cut
 
 sub extend {
@@ -1447,7 +1454,17 @@ sub extend {
 	foreach my $daemon ( 'suricata', 'sagan' ) {
 		my $totals_key    = $daemon . '_totals';
 		my $instances_key = $daemon . '_instances';
+
+		my %ignored_sid        = map { $_ => 1 } ( @{ $self->{sid_ignore} }, @{ $self->{ $daemon . '_sid_ignore' } } );
+		my @ignored_classes    = ( @{ $self->{class_ignore} }, @{ $self->{ $daemon . '_class_ignore' } } );
+		my %ignored_class      = map { lc($_) => 1 } @ignored_classes;
+		my %ignored_short_name = map { $_     => 1 } @ignored_classes;
+
 		foreach my $row ( @{ $found_rows_by_daemon{$daemon} } ) {
+			next if defined( $row->{sid} ) && $ignored_sid{ $row->{sid} };
+			next if defined( $row->{classification} ) && $ignored_class{ lc( $row->{classification} ) };
+			next if $ignored_short_name{ $self->get_short_class( $row->{classification} ) };
+
 			$to_return->{data}{totals}{total}++;
 			$to_return->{data}{$totals_key}{total}++;
 			my $snmp_class = $self->get_short_class_snmp( $row->{classification} );
@@ -1602,7 +1619,7 @@ not apply to, so a '%' is matched as part of the value.
 Below are a list of numeric items. Several values may be given, as an array,
 a comma separated string, or both. Plain numbers are ORed together. Ones
 prefixed with '!', which negates, or with <, <=, >, or >= are each ANDed, so
-two of the latter make a range.
+two of the latter make a range. Only malscore may have a decimal part.
 
     - src_port
     - dest_port
@@ -2127,6 +2144,9 @@ sub search {
 
 	foreach my $item (@numeric) {
 		if ( defined( $opts{$item} ) && $table_has_column{$item} ) {
+			# malscore is the one column of these that is not a integer
+			my $number_regex = $item eq 'malscore' ? qr/[0-9]+(?:\.[0-9]+)?/ : qr/[0-9]+/;
+
 			# process each item
 			my @equals;    # plain numbers, any one of which will do
 			my @found;     # everything else, all of which have to hold
@@ -2137,25 +2157,25 @@ sub search {
 				my $number;
 
 				# match the start of the item
-				if ( $arg =~ /^[0-9]+$/ ) {
+				if ( $arg =~ /^$number_regex$/ ) {
 					$number = $arg;
-				} elsif ( $arg =~ /^\<\=[0-9]+$/ ) {
+				} elsif ( $arg =~ /^\<\=$number_regex$/ ) {
 					$arg =~ s/^\<\=//;
 					$equality = '<=';
 					$number   = $arg;
-				} elsif ( $arg =~ /^\<[0-9]+$/ ) {
+				} elsif ( $arg =~ /^\<$number_regex$/ ) {
 					$arg =~ s/^\<//;
 					$equality = '<';
 					$number   = $arg;
-				} elsif ( $arg =~ /^\>\=[0-9]+$/ ) {
+				} elsif ( $arg =~ /^\>\=$number_regex$/ ) {
 					$arg =~ s/^\>\=//;
 					$equality = '>=';
 					$number   = $arg;
-				} elsif ( $arg =~ /^\>[0-9]+$/ ) {
+				} elsif ( $arg =~ /^\>$number_regex$/ ) {
 					$arg =~ s/^\>//;
 					$equality = '>';
 					$number   = $arg;
-				} elsif ( $arg =~ /^\![0-9]+$/ ) {
+				} elsif ( $arg =~ /^\!$number_regex$/ ) {
 					$arg =~ s/^\!//;
 					$equality = '!=';
 					$number   = $arg;
