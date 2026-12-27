@@ -16,8 +16,7 @@ package Lilith::CLI::Command::Event;
 use strict;
 use warnings;
 use parent 'Lilith::CLI::Command';
-use Lilith::DBUtil     qw( decode_json_text );
-use Time::Piece::Guess ();
+use Lilith::DBUtil qw( decode_json_text parse_db_timestamp );
 
 sub abstract { 'fetch an event' }
 
@@ -144,16 +143,14 @@ sub execute {
 				= $filter . ' and ( port ' . $returned->[0]{src_port} . ' or port ' . $returned->[0]{dest_port} . ' ) ';
 		}
 
-		my $start_obj;
-		eval { $start_obj = Time::Piece::Guess->guess_to_object( $returned->[0]{flow_start}, 1 ); };
-		if ( $@ || !defined($start_obj) ) {
+		my $start_obj = parse_db_timestamp( $returned->[0]{flow_start} );
+		if ( !defined($start_obj) ) {
 			die( 'Failed to parse the start stamp,"' . $returned->[0]{flow_start} . '",' );
 		}
 		$start_obj = $start_obj - $opt->{buffer};
 
-		my $end_obj;
-		eval { $end_obj = Time::Piece::Guess->guess_to_object( $returned->[0]{timestamp}, 1 ); };
-		if ( $@ || !defined($end_obj) ) {
+		my $end_obj = parse_db_timestamp( $returned->[0]{timestamp} );
+		if ( !defined($end_obj) ) {
 			die( 'Failed to parse the timestamp,"' . $returned->[0]{timestamp} . '",' );
 		}
 		$end_obj = $end_obj + $opt->{buffer};

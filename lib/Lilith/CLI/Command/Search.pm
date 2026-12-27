@@ -309,7 +309,8 @@ sub execute {
 							$row->{$column} =~ s/\.[0-9]+//;
 						}
 						if ( $ENV{Lilith_timestamp_drop_offset} ) {
-							$row->{$column} =~ s/\-[0-9]+$//;
+							# such as -06, +00, or +05:30
+							$row->{$column} =~ s/[+-][0-9]{2}(?::[0-9]{2})?$//;
 						}
 						push( @new_line, $row->{$column} );
 					} elsif ( defined( $row->{$column} ) && $column eq 'instance' && $ENV{Lilith_instance_color} ) {

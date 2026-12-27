@@ -4,12 +4,11 @@ use Mojo::Base 'Mojolicious::Controller';
 use JSON               qw(decode_json);
 use MIME::Base64       qw(decode_base64);
 use File::Temp         ();
-use Time::Piece::Guess ();
 use Mojo::IOLoop       ();
 use URI::Escape        qw(uri_escape);
 use Lilith::Shodan     ();
 use Lilith::CVEDB      ();
-use Lilith::DBUtil     qw(decode_json_text);
+use Lilith::DBUtil     qw(decode_json_text parse_db_timestamp);
 
 =head1 NAME
 
@@ -507,11 +506,11 @@ sub _virani_fetch_args {
 		$filter .= ' and ( port ' . $event->{src_port} . ' or port ' . $event->{dest_port} . ' )';
 	}
 
-	my $start = eval { Time::Piece::Guess->guess_to_object( $event->{flow_start}, 1 ) };
+	my $start = parse_db_timestamp( $event->{flow_start} );
 	die "could not parse flow_start\n" unless defined $start;
 	$start = $start - $buffer;
 
-	my $end = eval { Time::Piece::Guess->guess_to_object( $event->{timestamp}, 1 ) };
+	my $end = parse_db_timestamp( $event->{timestamp} );
 	die "could not parse timestamp\n" unless defined $end;
 	$end = $end + $buffer;
 
@@ -570,8 +569,7 @@ sub _log_links {
 	# Anchor on the event time when it parses (query() encodes the value; the
 	# reader binds it). Fall back to no anchor -> /logs' default window.
 	my $ts     = $event->{timestamp} // $event->{stop} // $event->{start};
-	my $t      = ( defined $ts ) ? eval { Time::Piece::Guess->guess_to_object( $ts, 1 ) } : undef;
-	my @anchor = ( defined $t )  ? ( around => $ts, window => $LOG_WINDOW )               : ();
+	my @anchor = defined( parse_db_timestamp($ts) ) ? ( around => $ts, window => $LOG_WINDOW ) : ();
 
 	my @links;
 	if ( defined $event->{host} && $event->{host} ne '' ) {

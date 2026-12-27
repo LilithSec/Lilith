@@ -111,6 +111,7 @@ t/lilith-search-strings.t
 t/lilith-shodan-cache-search.t
 t/lilith-shodan-cli.t
 t/lilith-shodan.t
+t/lilith-time-zones.t
 t/lilith-stats.t
 t/manifest.t
 t/pg-migrate.t

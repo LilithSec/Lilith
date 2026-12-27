@@ -2,9 +2,10 @@ package Lilith::DBUtil;
 
 use strict;
 use warnings;
-use DBI      ();
-use JSON     ();
-use Exporter qw( import );
+use DBI                ();
+use JSON               ();
+use Time::Piece::Guess ();
+use Exporter           qw( import );
 
 our @EXPORT_OK = qw(
 	clamped_int
@@ -15,6 +16,7 @@ our @EXPORT_OK = qw(
 	host_or_text_expr
 	local_networks_frag
 	measure_expr
+	parse_db_timestamp
 	skip_scan_viable
 	time_window_clause
 	validate_bucket
@@ -214,6 +216,16 @@ as well.
     decode_json_text('{"user":"jos\x{e9}"}');        # stored right
     decode_json_text('{"user":"jos\x{c3}\x{a9}"}');  # encoded twice
     # both { user => "jos\x{e9}" }
+
+=head2 parse_db_timestamp( $timestamp )
+
+A timestamp read out of the database as a L<Time::Piece> object. undef when it is
+undef or can not be parsed.
+
+PostgreSQL writes the offset of a time zone that is not a whole number of hours
+with a colon, which L<Time::Piece::Guess> does not take.
+
+    parse_db_timestamp('2026-01-02 03:04:05.123456+05:30')->epoch;    # 1767303245
 
 =head2 clamped_int( $value, $default, $min, $max )
 
@@ -443,6 +455,16 @@ sub decode_json_text {
 
 	return scalar( eval { JSON->new->decode($text) } );
 } ## end sub decode_json_text
+
+sub parse_db_timestamp {
+	my ($timestamp) = @_;
+
+	return undef if !defined($timestamp);
+
+	$timestamp =~ s/([+-][0-9]{2}):([0-9]{2})$/$1$2/;
+
+	return scalar( eval { Time::Piece::Guess->guess_to_object( $timestamp, 1 ) } );
+}
 
 sub clamped_int {
 	my ( $value, $default, $min, $max ) = @_;
