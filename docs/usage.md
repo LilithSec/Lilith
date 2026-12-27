@@ -72,7 +72,8 @@ Most filters share a small grammar: an **integer** option takes a comma
 separated list, each item negatable with a `!` prefix (and the complex ones
 take `<`, `<=`, `>`, `>=`); a **string** option may match via SQL LIKE
 (`%` wildcards) and negate with `!`; positive values are ORed together and
-negated ones ANDed.
+negated ones ANDed. A negated value keeps alerts that have nothing in that
+field, so `--ip '!192.0.2.1'` still shows one with no destination address.
 
 | switch  | matches                                  | type            |
 |---------|-------------------------------------------|-----------------|

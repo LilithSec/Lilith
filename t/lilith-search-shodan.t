@@ -126,7 +126,7 @@ is_deeply(
 
 is_deeply(
 	filter_clauses( shodan_src_known => '!unchecked' ),
-	[ \[ 'not (' . $src_unchecked . ')' ] ],
+	[ \[ 'not coalesce(' . $src_unchecked . ', false)' ] ],
 	'a negated state is its complement'
 );
 
@@ -257,7 +257,7 @@ is_deeply(
 
 is_deeply(
 	filter_clauses( shodan_dest_cve_match => '!matched' ),
-	[ \[ 'not (' . $dest_match_sql->{'matched'} . ')' ] ],
+	[ \[ 'not coalesce(' . $dest_match_sql->{'matched'} . ', false)' ] ],
 	'a negated state is its complement'
 );
 

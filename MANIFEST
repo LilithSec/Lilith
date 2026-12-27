@@ -101,6 +101,7 @@ t/lilith-run-logging.t
 t/lilith-run-positions.t
 t/lilith-search-bucket.t
 t/lilith-search-class.t
+t/lilith-search-negated.t
 t/lilith-search-shodan.t
 t/lilith-search-strings.t
 t/lilith-shodan-cache-search.t

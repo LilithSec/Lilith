@@ -56,7 +56,7 @@ my $search = class_search('Misc Attack');
 is_deeply( $search->{'-and'}, [ { classification => { '=' => 'Misc Attack' } } ], 'scalar class becomes an equality' );
 
 $search = class_search('!Misc Attack');
-is_deeply( $search->{'-and'}, [ { classification => { '!=' => 'Misc Attack' } } ],
+is_deeply( $search->{'-and'}, [ { classification => [ { '!=' => 'Misc Attack' }, undef ] } ],
 	'negated scalar class becomes a !=' );
 
 $search = class_search('Misc%');
@@ -65,7 +65,7 @@ is_deeply( $search->{'-and'}, [ { classification => { 'like' => 'Misc%' } } ], '
 $search = class_search('!Misc%');
 is_deeply(
 	$search->{'-and'},
-	[ { classification => { '-not_like' => 'Misc%' } } ],
+	[ { classification => [ { '-not_like' => 'Misc%' }, undef ] } ],
 	'negated scalar class with % becomes a not like'
 );
 
@@ -107,14 +107,14 @@ is_deeply(
 $search = class_search( [ '!Misc Attack', '!Generic%' ] );
 is_deeply(
 	$search->{'-and'},
-	[ { classification => { '!=' => 'Misc Attack' } }, { classification => { '-not_like' => 'Generic%' } }, ],
+	[ { classification => [ { '!=' => 'Misc Attack' }, undef ] }, { classification => [ { '-not_like' => 'Generic%' }, undef ] }, ],
 	'negated items are ANDed together'
 );
 
 $search = class_search( [ 'Misc Attack', '!Generic%' ] );
 is_deeply(
 	$search->{'-and'},
-	[ { classification => { '=' => 'Misc Attack' } }, { classification => { '-not_like' => 'Generic%' } }, ],
+	[ { classification => { '=' => 'Misc Attack' } }, { classification => [ { '-not_like' => 'Generic%' }, undef ] }, ],
 	'positive and negated items are ANDed together'
 );
 
@@ -156,7 +156,7 @@ $search = port_search( ['22'] );
 is_deeply( $search->{dest_port}, { '=' => '22' }, 'single dest_port becomes an equality' );
 
 $search = port_search( ['!22'] );
-is_deeply( $search->{dest_port}, { '!=' => '22' }, 'single negated dest_port becomes a !=' );
+is_deeply( $search->{dest_port}, [ { '!=' => '22' }, undef ], 'single negated dest_port becomes a !=' );
 
 # The regression: multiple negated ports must be ANDed, not ORed. "!22, !443"
 # ORed is true for every row (a 443 row still satisfies "!= 22"), so nothing
@@ -164,14 +164,14 @@ is_deeply( $search->{dest_port}, { '!=' => '22' }, 'single negated dest_port bec
 $search = port_search( [ '!22', '!443' ] );
 is_deeply(
 	$search->{dest_port},
-	[ '-and' => { '!=' => '22' }, { '!=' => '443' } ],
+	[ '-and' => [ { '!=' => '22' }, undef ], [ { '!=' => '443' }, undef ] ],
 	'multiple negated dest_ports are ANDed together (not ORed)'
 );
 
 $search = port_search( [ '22', '!443' ] );
 is_deeply(
 	$search->{dest_port},
-	[ '-and' => { '=' => '22' }, { '!=' => '443' } ],
+	[ '-and' => { '=' => '22' }, [ { '!=' => '443' }, undef ] ],
 	'positive and negated dest_ports are ANDed together'
 );
 
@@ -180,7 +180,7 @@ is_deeply(
 	require SQL::Abstract;
 	my $sa = SQL::Abstract->new;
 	my ( $sql, @bind ) = $sa->where( { dest_port => port_search( [ '!22', '!443' ] )->{dest_port} } );
-	like( $sql, qr/dest_port\s*!=\s*\?\s+AND\s+dest_port\s*!=\s*\?/i, 'negated ports render as ANDed !=' );
+	like( $sql, qr{dest_port\s*!=\s*\?\s+OR\s+dest_port\s+IS\s+NULL\W+AND\W+dest_port\s*!=\s*\?}i, 'negated ports render as ANDed !=' );
 	is_deeply( \@bind, [ '22', '443' ], 'both negated port values are bound' );
 }
 
@@ -206,7 +206,7 @@ is_deeply(
 # AND across both columns so a match on either side is excluded.
 is_deeply(
 	complex_port_search('!22'),
-	[ { '-and' => [ { src_port => { '!=' => '22' } }, { dest_port => { '!=' => '22' } } ] } ],
+	[ { '-and' => [ { src_port => [ { '!=' => '22' }, undef ] }, { dest_port => [ { '!=' => '22' }, undef ] } ] } ],
 	'negated port is ANDed across src_port and dest_port with a !='
 );
 
@@ -238,7 +238,7 @@ is_deeply(
 	complex_port_search('80,!22'),
 	[
 		{ '-or'  => [ { src_port => { '='  => '80' } }, { dest_port => { '='  => '80' } } ] },
-		{ '-and' => [ { src_port => { '!=' => '22' } }, { dest_port => { '!=' => '22' } } ] },
+		{ '-and' => [ { src_port => [ { '!=' => '22' }, undef ] }, { dest_port => [ { '!=' => '22' }, undef ] } ] },
 	],
 	'a mix of positive and negated ports ORs the positives and ANDs the negation'
 );
@@ -249,7 +249,7 @@ is_deeply(
 	my ( $sql, @bind ) = $sa->where( { '-and' => complex_port_search('!22') } );
 	like(
 		$sql,
-		qr/src_port\s*!=\s*\?\s+AND\s+dest_port\s*!=\s*\?/i,
+		qr{src_port\s*!=\s*\?\s+OR\s+src_port\s+IS\s+NULL\W+AND\W+dest_port\s*!=\s*\?}i,
 		'negated port renders as ( src_port != ? AND dest_port != ? )'
 	);
 	is_deeply( \@bind, [ '22', '22' ], 'negated port value is bound for both columns' );
@@ -274,7 +274,7 @@ is_deeply(
 
 is_deeply(
 	complex_ip_search('!192.168.1.2'),
-	[ { '-and' => [ { src_ip => { '!=' => '192.168.1.2' } }, { dest_ip => { '!=' => '192.168.1.2' } } ] } ],
+	[ { '-and' => [ { src_ip => [ { '!=' => '192.168.1.2' }, undef ] }, { dest_ip => [ { '!=' => '192.168.1.2' }, undef ] } ] } ],
 	'negated ip is ANDed across src_ip and dest_ip with a !='
 );
 

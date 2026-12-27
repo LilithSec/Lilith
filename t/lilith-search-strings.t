@@ -62,7 +62,7 @@ is_deeply(
 
 is_deeply(
 	filter_clauses( instance => '!inari-pie' ),
-	[ { instance => { '!=' => 'inari-pie' } } ],
+	[ { instance => [ { '!=' => 'inari-pie' }, undef ] } ],
 	'a negated scalar becomes a !='
 );
 
@@ -74,7 +74,7 @@ is_deeply(
 
 is_deeply(
 	filter_clauses( instance => '!nibbles0%' ),
-	[ { instance => { '-not_like' => 'nibbles0%' } } ],
+	[ { instance => [ { '-not_like' => 'nibbles0%' }, undef ] } ],
 	'a negated % value becomes a NOT LIKE'
 );
 
@@ -115,13 +115,13 @@ is_deeply(
 
 is_deeply(
 	filter_clauses( instance => [ '!inari-pie', '!nibbles0%' ] ),
-	[ { instance => { '!=' => 'inari-pie' } }, { instance => { '-not_like' => 'nibbles0%' } } ],
+	[ { instance => [ { '!=' => 'inari-pie' }, undef ] }, { instance => [ { '-not_like' => 'nibbles0%' }, undef ] } ],
 	'negated values each become their own ANDed clause'
 );
 
 is_deeply(
 	filter_clauses( instance => [ 'nibbles0%', '!nibbles04' ] ),
-	[ { instance => { 'like' => 'nibbles0%' } }, { instance => { '!=' => 'nibbles04' } } ],
+	[ { instance => { 'like' => 'nibbles0%' } }, { instance => [ { '!=' => 'nibbles04' }, undef ] } ],
 	'positives and negatives mix, so a pattern can be narrowed by an exclusion'
 );
 
@@ -154,7 +154,7 @@ $captured_search = undef;
 $lilith->search( table => 'cape', md5 => '!d41d8cd98f00b204e9800998ecf8427e' );
 is_deeply(
 	$captured_search->{'-and'},
-	[ { md5 => { '!=' => 'd41d8cd98f00b204e9800998ecf8427e' } } ],
+	[ { md5 => [ { '!=' => 'd41d8cd98f00b204e9800998ecf8427e' }, undef ] } ],
 	'md5 can be negated'
 );
 
@@ -171,7 +171,7 @@ is_deeply(
 
 is_deeply(
 	filter_clauses( dest_ip => '!192.168.1.2' ),
-	[ { dest_ip => { '!=' => '192.168.1.2' } } ],
+	[ { dest_ip => [ { '!=' => '192.168.1.2' }, undef ] } ],
 	'an address can be negated'
 );
 

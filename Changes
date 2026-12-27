@@ -7,6 +7,8 @@ Revision history for Lilith
 		   support per item. proto, event_id, and the hashes moved to
 		   the string handling, so they take those as well. lilith -a
 		   search: -c may be repeated or comma separated.
+		 - search(): negated filters keep rows where the column is NULL
+		   instead of dropping them.
 		 - search(): fix multi-value numeric filters being ORed instead
 		   of ANDed, so e.g. dest_port "!22, !443" filtered nothing.
 		 - search(): the port and ip filters take '!' negation, the

@@ -1581,6 +1581,10 @@ Search items for columns the table being searched does not have are silently
 ignored, so suricata-shaped filters like sid or port do not error a cape or
 baphomet search.
 
+A row with nothing in the column counts as not being any given value, so a
+negated item keeps it. The examples below leave out the "or ... is null" that
+does this.
+
     - order_dir :: Direction to order.
       Default :: ASC
 
@@ -1698,8 +1702,8 @@ config's; with none given, the unroutable ranges stand in):
     - src_locality / dest_locality :: which side of your own networks that
       end sits on, 'internal' or 'external' -- the search-filter form of the
       dashboard dimensions of the same names, by the same list. '!' negates;
-      anything else dies. An alert naming no address on that end matches
-      neither.
+      anything else dies. An alert naming no address on that end is neither,
+      so only the negations match it.
 
     # alerts whose destination is one of your own machines
     dest_locality => 'internal',
@@ -1861,7 +1865,10 @@ sub _string_filter_clauses {
 		next if !defined($value) || $value eq '';
 
 		if ( $value =~ s/^\!// ) {
-			push( @negative, { ( $allow_like && $value =~ /\%/ ) ? ( '-not_like' => $value ) : ( '!=' => $value ) } );
+			my $operator = ( $allow_like && $value =~ /\%/ ) ? '-not_like' : '!=';
+
+			# the undef is an "or is null", as a comparison to NULL is never true
+			push( @negative, [ { $operator => $value }, undef ] );
 		} elsif ( $allow_like && $value =~ /\%/ ) {
 			push( @positive, { 'like' => $value } );
 		} else {
@@ -1940,6 +1947,9 @@ sub _filter_values {
 # when $values is. Dies naming the filter and the vocabulary for a value
 # outside it.
 #
+# A negation keeps a row its word comes out as NULL for, such as one with no
+# address to be on either side of local_networks.
+#
 #     push( @clauses, _vocab_clauses( 'shodan_src_known', \@values,
 #         \%known_sql, 'known, unknown, or unchecked' ) );
 sub _vocab_clauses {
@@ -1961,7 +1971,7 @@ sub _vocab_clauses {
 	} elsif (@positive) {
 		push( @clauses, { '-or' => [ map { \[ $sql_for->{$_} ] } @positive ] } );
 	}
-	push( @clauses, map { \[ 'not (' . $sql_for->{$_} . ')' ] } @negative );
+	push( @clauses, map { \[ 'not coalesce(' . $sql_for->{$_} . ', false)' ] } @negative );
 	return @clauses;
 } ## end sub _vocab_clauses
 
@@ -2152,7 +2162,8 @@ sub search {
 					die( '"' . $arg . '" does not appear to be a valid item for a numeric search for the ' . $item );
 				}
 				if ( defined($number) ) {
-					push( @found, { $equality, $number } );
+					# the undef is an "or is null", as a comparison to NULL is never true
+					push( @found, $equality eq '!=' ? [ { '!=' => $number }, undef ] : { $equality => $number } );
 				}
 			} ## end foreach my $arg ( @{ $opts{$item} } )
 			if ( defined( $found[0] ) && !defined( $found[1] ) ) {
@@ -2180,14 +2191,17 @@ sub search {
 
 		# Positive addresses are ORed across src/dest and across items; a
 		# '!'-negated address must be absent on BOTH sides, so it becomes an
-		# AND ( src != X AND dest != X ) and each is ANDed into the query.
+		# AND ( src != X AND dest != X ) and each is ANDed into the query. A
+		# side with no address is one it is absent from, hence the undefs, each
+		# being an "or is null".
 		my @positive;
 		my @negative;
 		foreach my $token (@tokens) {
 			next if !defined($token) || $token eq '';
 			if ( $token =~ s/^\!// ) {
 				push( @negative,
-					{ '-and' => [ { src_ip => { '!=' => $token } }, { dest_ip => { '!=' => $token } } ] } );
+					{ '-and' => [ { src_ip => [ { '!=' => $token }, undef ] }, { dest_ip => [ { '!=' => $token }, undef ] } ] }
+				);
 			} else {
 				push( @positive, { src_ip => { '=' => $token } }, { dest_ip => { '=' => $token } } );
 			}
@@ -2211,7 +2225,8 @@ sub search {
 
 		# Positive ports are ORed across src/dest and across items; a negated
 		# port must be absent on BOTH sides, so it becomes an AND
-		# ( src != 22 AND dest != 22 ) and each is ANDed into the query.
+		# ( src != 22 AND dest != 22 ) and each is ANDed into the query. As with
+		# ip above, a side with no port, such as for ICMP, does not have it.
 		my @positive;
 		my @negative;
 		foreach my $token (@tokens) {
@@ -2246,8 +2261,10 @@ sub search {
 				push(
 					@negative,
 					{
-						'-and' =>
-							[ { src_port => { $equality => $number } }, { dest_port => { $equality => $number } } ]
+						'-and' => [
+							{ src_port  => [ { $equality => $number }, undef ] },
+							{ dest_port => [ { $equality => $number }, undef ] }
+						]
 					}
 				);
 			} else {
