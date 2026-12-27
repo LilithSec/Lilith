@@ -141,6 +141,7 @@ sub lilith {
 		suricata_sid_ignore        => $toml->{suricata_sid_ignore},
 		sagan_class_ignore         => $toml->{sagan_class_ignore},
 		sagan_sid_ignore           => $toml->{sagan_sid_ignore},
+		baphomet_event_ignore      => $toml->{baphomet_event_ignore},
 		escalation_type_namespaces => $toml->{escalation_type_namespaces},
 	);
 } ## end sub lilith

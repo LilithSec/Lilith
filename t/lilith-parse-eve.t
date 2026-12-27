@@ -588,4 +588,23 @@ is( $lilith->parse_eve( type => 'baphomet', json => { event_type => 'stats' } ),
 	);
 }
 
+# The option is only of use if it gets from the config to the object that `lilith
+# run` does its parsing with.
+{
+	require Lilith::CLI::Command;
+	no warnings qw( redefine once );
+	local *Lilith::CLI::Command::config = sub {
+		return { dsn => 'dbi:Pg:dbname=test', baphomet_event_ignore => ['noted'] };
+	};
+	local *Lilith::CLI::Command::app = sub { return bless( {}, 'TestApp' ); };
+	local *TestApp::global_options   = sub { return $_[0]; };
+	local *TestApp::debug            = sub { return 0; };
+
+	my $from_config = Lilith::CLI::Command::lilith( bless( {}, 'Lilith::CLI::Command' ) );
+	my %args        = ( type => 'baphomet', instance => 'foo-pie', host => 'sensor1', raw => '{}' );
+	is( $from_config->parse_eve( %args, json => { event_type => 'noted' } ),
+		undef, 'baphomet_event_ignore in the config is applied' );
+	ok( $from_config->parse_eve( %args, json => { event_type => 'banish' } ), 'and only to what it names' );
+}
+
 done_testing();
