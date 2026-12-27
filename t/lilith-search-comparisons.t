@@ -6,7 +6,7 @@ use Test::More;
 use SQL::Abstract ();
 use Lilith        ();
 
-# The filters taking numbers all go by _parse_comparison. This runs the same
+# The filters taking numbers all go by Lilith::DBUtil::parse_comparison. This runs the same
 # values through each place that uses it, going by the SQL that comes out, so that
 # they keep agreeing on what is taken and what it means.
 

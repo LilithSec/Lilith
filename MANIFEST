@@ -58,6 +58,13 @@ lib/Lilith/Escalate/Type/Email.pm
 lib/Lilith/Escalate/Type/Syslog.pm
 lib/Lilith/Escalate/Type/Webhook.pm
 lib/Lilith/Receiver.pm
+lib/Lilith/Role/AutoEscalation.pm
+lib/Lilith/Role/Dashboards.pm
+lib/Lilith/Role/Escalation.pm
+lib/Lilith/Role/Ingest.pm
+lib/Lilith/Role/LookupCaches.pm
+lib/Lilith/Role/ReceiverKeys.pm
+lib/Lilith/Role/Search.pm
 lib/Lilith/Shodan.pm
 lib/Lilith/Schema.pm
 lib/Lilith/Stats.pm

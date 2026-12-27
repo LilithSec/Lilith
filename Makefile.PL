@@ -50,6 +50,7 @@ my %WriteMakefileArgs = (
 		'Net::Server::Daemonize' => '0',
 		'POE'                    => '0',
 		'POE::Wheel::ExtendedFollowTail' => '0',
+		'Role::Tiny'             => '0',
 		'Sys::Hostname'          => '0',
 		'Sys::Syslog'            => '0',
 		'Term::ANSIColor'        => '0',

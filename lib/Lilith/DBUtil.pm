@@ -13,9 +13,11 @@ our @EXPORT_OK = qw(
 	connect_cached_dbh
 	decode_json_text
 	distinct_by_skip_scan
+	filter_values
 	host_or_text_expr
 	local_networks_frag
 	measure_expr
+	parse_comparison
 	parse_db_timestamp
 	skip_scan_viable
 	time_window_clause
@@ -84,6 +86,18 @@ injection. Args:
 Returns C<$bucket> if it is a valid C<date_trunc> unit for a timeseries
 (minute, hour, day, week, or month), dying otherwise.
 
+=head2 filter_values( $values )
+
+Flattens what was given for a search filter into a list without the blanks. A
+filter may be given as a scalar or an array ref, and a blank means "left empty"
+rather than "match empty".
+
+    - values :: a scalar, an array ref, or undef.
+
+Returns the values as a list, which is empty when there was nothing.
+
+    filter_values( [ 'tor', '', undef ] );    # ( 'tor' )
+
 =head2 host_or_text_expr( $column )
 
 The SQL expression yielding a column's text value: C<host($column)> for the
@@ -92,6 +106,23 @@ C<sourceip>/C<client_ip> in the Allani store -- whose value is wanted as the
 bare host address (C<1.2.3.4>) rather than the C<1.2.3.4/32> that C<::text>
 yields (and which would break GeoIP lookups); everything else is cast to
 text.
+
+=head2 parse_comparison( $value, $decimal )
+
+Takes apart a value for a numeric search filter, such as '22' or '>=1024'.
+Whitespace in it is ignored.
+
+    - value :: a number that may be led by one of <, <=, >, >=, or !.
+    - decimal :: true if the number may have a decimal part.
+
+Returns the SQL operator and the number, with '=' for a plain number and '!='
+for a negated one. An empty list if it is not such a value, leaving it to the
+caller to die, as what to say differs.
+
+    parse_comparison('22');             # ( '=', '22' )
+    parse_comparison('!22');            # ( '!=', '22' )
+    parse_comparison( '>= 7.5', 1 );    # ( '>=', '7.5' )
+    parse_comparison('7.5');            # ()
 
 =head2 measure_expr( %args )
 
@@ -474,5 +505,28 @@ sub clamped_int {
 	$value = $max if defined $max && $value > $max;
 	return $value;
 }
+
+sub filter_values {
+	my $values = shift;
+
+	my @values = ref $values eq 'ARRAY' ? @{$values} : ($values);
+	return grep { defined($_) && $_ ne '' } @values;
+}
+
+sub parse_comparison {
+	my ( $value, $decimal ) = @_;
+
+	$value =~ s/[\ \t]//g;
+	my $number_regex = $decimal ? qr/[0-9]+(?:\.[0-9]+)?/ : qr/[0-9]+/;
+	my ( $operator, $number ) = $value =~ /\A(<=|>=|<|>|!|)($number_regex)\z/ or return;
+
+	if ( $operator eq '' ) {
+		$operator = '=';
+	} elsif ( $operator eq '!' ) {
+		$operator = '!=';
+	}
+
+	return ( $operator, $number );
+} ## end sub parse_comparison
 
 1;

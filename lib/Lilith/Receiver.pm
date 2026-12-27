@@ -21,9 +21,9 @@ Lilith::Receiver - Mojolicious app that ingests pushed EVE alert rows.
 =head1 DESCRIPTION
 
 Companion to L<Lilith::Web>. Where the web app reads alerts, this one writes
-them: a remote sensor parses its EVE stream with L<Lilith/parse_eve> and pushes
+them: a remote sensor parses its EVE stream with L<Lilith::Role::Ingest/parse_eve> and pushes
 the resulting row hash to C<< /eve/:table >>. The row is validated against the
-column set for that table and inserted with L<Lilith/insert_alert>, so the
+column set for that table and inserted with L<Lilith::Role::Ingest/insert_alert>, so the
 central database is populated without every sensor needing DB credentials.
 
 The same C</eve/:table> endpoint is offered over two transports, which validate

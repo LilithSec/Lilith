@@ -15,7 +15,7 @@ LILITH_CONFIG=/etc/lilith.toml mojo_lilith_receiver daemon
 =head1 DESCRIPTION
 
 Starts the Lilith EVE receiver using Mojolicious. Remote sensors push already
-parsed alert rows (the output of L<Lilith/parse_eve>, one key per ingestable
+parsed alert rows (the output of L<Lilith::Role::Ingest/parse_eve>, one key per ingestable
 column) as JSON to C<< /eve/:table >> and they are inserted into the Lilith
 PostgreSQL database. This is the network counterpart to the local EVE-file
 tailer driven by C<lilith run>.
