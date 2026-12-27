@@ -4173,7 +4173,7 @@ sub dashboard_rename {
 Makes the named board the default (the one loaded first). Clears the flag from
 every other board and sets it on this one inside a transaction, so there is
 always exactly one default. Returns the number of rows set default (0 if no such
-board).
+board, in which case the default is left as it was).
 
 =cut
 
@@ -4190,7 +4190,13 @@ sub dashboard_set_default {
 	eval {
 		$dbh->do('update dashboards set is_default = FALSE where is_default');
 		$set = $dbh->do( 'update dashboards set is_default = TRUE where name = ?', undef, $name ) + 0;
-		$dbh->commit;
+
+		# with no such board, the one that was the default stays it
+		if ($set) {
+			$dbh->commit;
+		} else {
+			$dbh->rollback;
+		}
 		1;
 	} or do {
 		my $err = $@;
@@ -4565,7 +4571,8 @@ sub shodan_cache_badges {
 # stands in.
 #
 # One definition shared by the badges read and the shodan_*_cvss search
-# filters, so a filter matches what the badge it filters on shows.
+# filters, so a filter matches what the badge it filters on shows. The dashboard
+# has its own way to the same thing in Lilith::Stats, so change both together.
 #
 # Returns: the expression as a string, referencing max_cvss and vulns
 # unqualified -- so it is only usable where those resolve to shodan_cache.
@@ -5059,7 +5066,7 @@ Returns a hash ref:
       not_found  => 140,                     # cached "nothing known"
       by_source  => { api => 900, internetdb => 340 },
       with_vulns => 210,                      # at least one CVE
-      high_cvss  => 44,                       # a scored CVE >= 9.0
+      high_cvss  => 44,                       # a scored CVE >= 9.0, by Shodan or CVEDB
       oldest     => '2026-05-01 00:00:00',    # undef on an empty table
       newest     => '2026-08-18 09:15:00',
       fresh      => 1180,                     # only when ttl > 0
@@ -5092,7 +5099,7 @@ sub shodan_cache_stats {
 		'count(*) filter (where source = \'api\') as source_api',
 		'count(*) filter (where source = \'internetdb\') as source_internetdb',
 		'count(*) filter (where array_length(vulns, 1) is not null) as with_vulns',
-		'count(*) filter (where max_cvss >= 9) as high_cvss',
+		'count(*) filter (where ' . $self->_shodan_max_cvss_expr . ' >= 9) as high_cvss',
 		'count(*) filter (where callouts is not null) as with_callouts',
 		'count(*) filter (where products is not null) as with_products',
 		'count(*) filter (where port_products is not null) as with_port_products',

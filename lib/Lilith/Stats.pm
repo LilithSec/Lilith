@@ -183,6 +183,20 @@ my %ENRICH_SIDE = (
 	dest => { ip_column => 'dest_ip', port_column => 'dest_port', alias => 'shodan_dest' },
 );
 
+# shodan_cache with the worst CVSS of each host's CVEs filled in from cvedb_cache
+# where Shodan sent no scores, which the keyless tier never does. To be read from
+# in place of the table.
+#
+# It has to come to the same as Lilith::_shodan_max_cvss_expr, so that a panel
+# agrees with the badges and the search filters. That looks up each row's CVEs as
+# it gets to it, which is fine for a page of hosts but slow for all of them at
+# once, as a panel needs, so this works them all out in the one pass.
+my $SCORED_CACHE
+	= '(select ip, found, coalesce(max_cvss, scored.cvss) as max_cvss from shodan_cache'
+	. ' left join (select ip as scored_ip, max(cvedb_cache.cvss) as cvss from shodan_cache'
+	. ' cross join lateral unnest(vulns) as vuln_id join cvedb_cache on cve = vuln_id'
+	. ' where max_cvss is null group by ip) scored on scored_ip = ip) as scored_cache';
+
 # Shodan enrichment: dimensions that describe not the alert but the host at one
 # end of it, read from shodan_cache by joining on that end's address. This is
 # what lets a board keep alert volume on the axis and cut it by what the host
@@ -201,6 +215,8 @@ my %ENRICH_SIDE = (
 #     expr is the CASE yielding the label and order gives it a natural rank, so
 #     a chart reads worst-first rather than by count. These join outward, so an
 #     address never looked up still lands in the panel, in its own bucket.
+#     source is what to read them from in place of shodan_cache, for a shape
+#     that needs more than the table has.
 #
 # expr and order are written against the side's alias and address and port
 # columns, which is why they are code refs: the same shape is built twice, once
@@ -244,6 +260,7 @@ my %ENRICH_SHAPE = (
 	},
 	cvss => {
 		columns => [ 'found', 'max_cvss' ],
+		source  => $SCORED_CACHE,
 		expr    => sub {
 			my ( $alias, $ip ) = @_;
 			return
@@ -1152,7 +1169,8 @@ sub _from_frag {
 	} ## end if ( $enrich->{array} )
 
 	my $cols = join( ', ', map { $_ . ' as ' . $alias . '_' . $_ } @{ $enrich->{columns} } );
-	return $tbl . ' left join (select ip as ' . $alias . '_ip, ' . $cols . ' from shodan_cache) ' . $alias . $on;
+	my $source = $enrich->{source} // 'shodan_cache';
+	return $tbl . ' left join (select ip as ' . $alias . '_ip, ' . $cols . ' from ' . $source . ') ' . $alias . $on;
 } ## end sub _from_frag
 
 # The expression giving a dimension its natural rank, for the columns where

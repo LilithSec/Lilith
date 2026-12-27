@@ -130,7 +130,8 @@ alert volume and time on the axes and cut them by what those hosts are:
   there) / *Not looked up*.
 - `shodan_src_cvss` :: the worst CVSS against the host, banded *Critical (9+)* /
   *High* / *Medium* / *Low* / *None known* / *Not looked up*, ordered
-  worst-first rather than by count.
+  worst-first rather than by count. Where Shodan sent no scores, which the
+  keyless tier never does, they are CVEDB's, as with the badges.
 - `shodan_src_os` :: what the host runs, per Shodan's fingerprinting. One
   appliance OS across many addresses is a fleet's fingerprint.
 - `shodan_src_org` / `shodan_src_isp` / `shodan_src_asn` :: who the address

@@ -487,6 +487,19 @@ SKIP: {
 
 	# Move the default flag to the new board; the no-name layout endpoint follows it.
 	$t->post_ok( '/api/dashboard/default' => json => { name => 'ops' } )->status_is( 200, 'set default ok' );
+
+	# the endpoint checks for the board first, so this is for what calls the method
+	# directly. With no such board, the default has to be left as it was.
+	my $defaults = sub {
+		return $dbh->selectcol_arrayref('select name from dashboards where is_default order by name;');
+	};
+	my $lilith = $t->app->lilith;
+	is( $lilith->dashboard_set_default( name => 'nope' ), 0, 'no such board to make the default' );
+	is_deeply( $defaults->(), ['ops'], '... and the default is kept' );
+	is( $lilith->dashboard_set_default( name => 'default' ), 1, 'one that there is can still be' );
+	is_deeply( $defaults->(), ['default'], '... and is then the only one' );
+	$lilith->dashboard_set_default( name => 'ops' );
+
 	$t->get_ok('/api/dashboard/boards')->json_is( '/default', 'ops', 'default moved to ops' );
 	$t->get_ok('/api/dashboard/layout')->json_is( '/name',    'ops', 'no-name layout follows the default flag' );
 

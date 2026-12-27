@@ -88,6 +88,7 @@ t/lilith-cape-tls.t
 t/lilith-class-methods.t
 t/lilith-cvedb-cli.t
 t/lilith-cvedb.t
+t/lilith-cvss-agrees.t
 t/lilith-db-size.t
 t/lilith-esc-cli.t
 t/lilith-eve-instances.t
