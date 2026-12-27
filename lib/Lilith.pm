@@ -801,9 +801,10 @@ sub insert_alert {
 		:                       'baphomet_alerts';
 	my @cols = @{ $alert_columns{$type} };
 
-	# RaiseError so a failed connect or INSERT actually dies; both run() and
-	# the receiver depend on this sub dying rather than quietly returning undef
-	my $dbh = DBI->connect_cached( $self->{dsn}, $self->{user}, $self->{pass}, { RaiseError => 1 } );
+	# this handle has RaiseError set, so a failed connect or INSERT actually
+	# dies; both run() and the receiver depend on this sub dying rather than
+	# quietly returning undef
+	my $dbh = $self->_escalation_dbh;
 	my $sql
 		= 'insert into '
 		. $table . ' ( '
@@ -1156,9 +1157,8 @@ The keys for each of the files are below.
 sub run {
 	my ( $self, %opts ) = @_;
 
-	# verify the DB is reachable before starting the tailers; RaiseError so a
-	# failed connect actually reaches the eval instead of returning undef
-	eval { DBI->connect_cached( $self->{dsn}, $self->{user}, $self->{pass}, { RaiseError => 1 } ); };
+	# verify the DB is reachable before starting the tailers
+	eval { $self->_escalation_dbh; };
 	if ($@) {
 		warn($@);
 		log_drek( 'err', $@ );
@@ -3760,6 +3760,11 @@ sub _pg_text_array {
 # for the hand written SQL in here. Shared through connect_cached so the ingest
 # daemon does not open a connection per statement.
 #
+# The PID is part of what the handle is cached by, so a forked child, such as a
+# web subprocess, connects for itself. Using the parent's connection from both
+# mixes up their results. Lilith::DBUtil::connect_cached_dbh passes the same
+# attributes, so within a process the two share the one connection.
+#
 # Args: none.
 #
 # Returns: a DBI database handle with RaiseError set, so a failed statement
@@ -3772,7 +3777,10 @@ sub _escalation_dbh {
 	my ($self) = @_;
 
 	my $dbh;
-	eval { $dbh = DBI->connect_cached( $self->{dsn}, $self->{user}, $self->{pass}, { RaiseError => 1 } ); };
+	eval {
+		$dbh = DBI->connect_cached( $self->{dsn}, $self->{user}, $self->{pass},
+			{ RaiseError => 1, private_lilith_pid => $$ } );
+	};
 	if ( $@ || !$dbh ) {
 		die( 'DBI->connect_cached failure... ' . $@ );
 	}

@@ -43,6 +43,8 @@ rather than forcing one on both.
 
 Returns a C<< DBI->connect_cached >> handle with C<RaiseError> set, dying
 with C<$error_prefix> (normally the calling package) prepended on failure.
+The handle is cached per process, so a forked child gets a connection of its
+own rather than sharing its parent's.
 
 =head2 time_window_clause( %args )
 
@@ -210,7 +212,7 @@ sub connect_cached_dbh {
 	my ( $error_prefix, $dsn, $user, $pass ) = @_;
 
 	my $dbh;
-	eval { $dbh = DBI->connect_cached( $dsn, $user, $pass, { RaiseError => 1 } ); };
+	eval { $dbh = DBI->connect_cached( $dsn, $user, $pass, { RaiseError => 1, private_lilith_pid => $$ } ); };
 	if ( $@ || !$dbh ) {
 		die( $error_prefix . ': DBI->connect_cached failure... ' . $@ );
 	}
