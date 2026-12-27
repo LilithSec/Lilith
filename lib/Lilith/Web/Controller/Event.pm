@@ -556,7 +556,7 @@ my $LOG_WINDOW = 60;
 #
 #     my $links = $self->_log_links($event);
 #     # [ { label => 'syslog · host gate1.example.org / gate1',
-#     #     url   => '/logs?source=syslog&host=gate1.example.org+gate1&around=...&window=60' },
+#     #     url   => '/logs?source=syslog&host=gate1.example.org&host=gate1&around=...&window=60' },
 #     #   { label => 'http · client (src) 192.0.2.10',
 #     #     url   => '/logs?source=http_all&client_ip=192.0.2.10&around=...&window=60' },
 #     #   { label => 'syslog · message (src) 192.0.2.10', url => '...' } ]
@@ -578,8 +578,8 @@ sub _log_links {
 		my $host      = $event->{host};
 		my @host_vals = ($host);
 		# Also match the short hostname (the first label) so a syslog store that
-		# records bare hostnames turns up alongside the FQDN; host accepts both as
-		# whitespace-separated values. Skip when the host is an IP address, where a
+		# records bare hostnames turns up alongside the FQDN; /logs takes each as a
+		# host parameter of its own. Skip when the host is an IP address, where a
 		# leading label is meaningless.
 		if ( $host =~ /\./ && $host !~ /:/ && $host !~ /^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/ ) {
 			my ($short) = split( /\./, $host, 2 );
@@ -590,7 +590,7 @@ sub _log_links {
 			{
 				label => 'syslog · host ' . join( ' / ', @host_vals ),
 				url   => $self->url_for('/logs')
-					->query( source => 'syslog', host => join( ' ', @host_vals ), @anchor )
+					->query( source => 'syslog', host => \@host_vals, @anchor )
 					->to_string,
 			}
 		);

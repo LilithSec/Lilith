@@ -173,6 +173,38 @@ sub _app {
 			->element_exists( 'a.dropdown-item[href*="window="]', 'deep-links carry a window' );
 	}
 
+	# The host link of a FQDN, followed to what it has /logs search for. It has to
+	# be for the FQDN and the short name each as a value of its own.
+	{
+		my $host;
+		my %search_opts;
+		no warnings qw(redefine once);
+		local *Lilith::search = sub {
+			return [ { id => 9, host => $host, timestamp => '2026-07-17T00:00:00', raw => '{}' } ];
+		};
+		local *Lilith::Allani::new     = sub { return bless {}, 'Lilith::Allani' };
+		local *Lilith::Allani::filters = sub { return [qw( host message )] };
+		local *Lilith::Allani::search  = sub {
+			my ( $self, %opts ) = @_;
+			%search_opts = %opts;
+			return { source => $opts{source}, headers => [], rows => [] };
+		};
+		use warnings qw(redefine once);
+
+		my $t = _app(qq{[allani]\ndsn = "dbi:Pg:dbname=allani"\n});
+		for my $case (
+			[ 'gate1.example.org', [qw( gate1.example.org gate1 )] ],
+			[ 'gate1',             ['gate1'] ],
+			[ '192.0.2.5',         ['192.0.2.5'] ],
+			)
+		{
+			( $host, my $expected ) = @{$case};
+			my $link = $t->get_ok('/event/suricata/9')->tx->res->dom->at('a.dropdown-item[href*="host="]');
+			$t->get_ok( $link->{href} )->status_is(200);
+			is_deeply( $search_opts{filters}{host}, $expected, 'the host link of ' . $host . ' searches for its names' );
+		}
+	}
+
 	# not configured: no Logs dropdown
 	{
 		my $t = _app();
