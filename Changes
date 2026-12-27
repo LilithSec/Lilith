@@ -1,7 +1,7 @@
 Revision history for Lilith
 
 4.0.0	unreleased
-		 - Schema version 3 -> 21; run lilith migrate after upgrading.
+		 - assorted schema updates
 		 - search(): the class, string, and address filters take several
 		   values, positives ORed and negations ANDed, with '%' LIKE
 		   support per item. proto, event_id, and the hashes moved to
