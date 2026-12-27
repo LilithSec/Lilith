@@ -67,7 +67,8 @@ for the event independent of its row ID. The interesting fields are pulled
 into real columns and the entire EVE record is stored alongside them in the
 `raw` jsonb column, so nothing is lost to the flattening. A value too large
 for its column is cut to fit, or left NULL for a number, and is still whole in
-`raw`.
+`raw`. An address that is not a valid one, such as an `xff` with several in it,
+is left NULL the same way.
 
 With `--daemonize` it forks into the background via
 `Net::Server::Daemonize`, optionally dropping to `--user` / `--group`. It

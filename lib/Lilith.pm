@@ -608,11 +608,11 @@ sub _parse_baphomet {
 	# the flow source, falling back to what was banished when it is missing or
 	# not an address (a usedns rule's src_ip var can carry a hostname);
 	# banishing may carry a CIDR (subnet ban), which the inet column holds fine
-	my $src_ip = _baphomet_inet( $json->{src_ip} ) ? $json->{src_ip} : undef;
-	if ( !defined($src_ip) && ref( $json->{banishing} ) eq 'ARRAY' && _baphomet_inet( $json->{banishing}[0] ) ) {
+	my $src_ip = _is_inet( $json->{src_ip} ) ? $json->{src_ip} : undef;
+	if ( !defined($src_ip) && ref( $json->{banishing} ) eq 'ARRAY' && _is_inet( $json->{banishing}[0] ) ) {
 		$src_ip = $json->{banishing}[0];
 	}
-	my $dest_ip = _baphomet_inet( $json->{dest_ip} ) ? $json->{dest_ip} : undef;
+	my $dest_ip = _is_inet( $json->{dest_ip} ) ? $json->{dest_ip} : undef;
 
 	# offender is the ip when present, else the subjects render; it keeps the
 	# derived event_id stable and distinct for a subject-only verdict
@@ -663,10 +663,11 @@ sub _parse_baphomet {
 } ## end sub _parse_baphomet
 
 # Check that a value is storable in a Postgres inet column: an IPv4 or IPv6
-# address, optionally with a /prefix (a subnet ban's CIDR). Baphomet's promoted
-# src_ip/dest_ip are lifted from rule-named capture vars, so a misauthored rule
-# can put anything there; a value failing this is stored as NULL rather than
-# letting the insert die and lose the row. Plain function, not a method.
+# address, optionally with a /prefix (a subnet ban's CIDR). What a sensor has for
+# an address may be anything: Baphomet's src_ip/dest_ip are lifted from
+# rule-named capture vars, and Sagan's xff comes from a header the client sends.
+# A value failing this is stored as NULL rather than letting the insert die and
+# lose the row. Plain function, not a method.
 #
 # Args:
 #
@@ -675,12 +676,12 @@ sub _parse_baphomet {
 #
 # Returns: 1 when the value parses as an address or CIDR, 0 otherwise.
 #
-#     $src_ip = undef unless _baphomet_inet($src_ip);
+#     $src_ip = undef unless _is_inet($src_ip);
 #
-#     _baphomet_inet('203.0.113.66');    # 1
-#     _baphomet_inet('65.49.1.0/24');    # 1
-#     _baphomet_inet('bad.example.com'); # 0
-sub _baphomet_inet {
+#     _is_inet('203.0.113.66');    # 1
+#     _is_inet('65.49.1.0/24');    # 1
+#     _is_inet('bad.example.com'); # 0
+sub _is_inet {
 	my ($value) = @_;
 
 	return 0 if !defined($value) || ref($value);
@@ -694,7 +695,7 @@ sub _baphomet_inet {
 	}
 
 	return defined( inet_pton( $family, $address ) ) ? 1 : 0;
-} ## end sub _baphomet_inet
+} ## end sub _is_inet
 
 # Coerce a Baphomet numeric field (the promoted src_port/dest_port and the
 # gid/sid/rev trio) for an integer column. Baphomet emits these as integers or
@@ -794,9 +795,9 @@ local EVE tailer in L</run> and L<Lilith::Receiver>) cannot drift from the
 schema. Dies on DB failure.
 
 A value its column can not hold is made to fit rather than losing the alert.
-Text is cut to the size of the column, an integer out of range is stored as
-NULL, and NUL characters, which PostgreSQL can not store, are removed. Other
-than the NULs, C<raw> still has what was cut.
+Text is cut to the size of the column, an integer out of range or an address
+that is not one is stored as NULL, and NUL characters, which PostgreSQL can not
+store, are removed. Other than the NULs, C<raw> still has what was cut.
 
 =cut
 
@@ -839,6 +840,12 @@ sub insert_alert {
 			$value = substr( $value, 0, $column_info->{size} );
 		} elsif ( defined($value) && $largest_for{$data_type} && $value =~ /^-?[0-9]+$/ ) {
 			$value = undef if abs($value) > $largest_for{$data_type};
+		} elsif ( defined($value) && $data_type eq 'inet' ) {
+
+			# Some devices pad a v4 address with zeros, 010.001.002.003 being
+			# 10.1.2.3, which is fine by PostgreSQL but not by _is_inet.
+			$value =~ s/(?<![0-9])0+(?=[0-9])//g if $value !~ /:/;
+			$value = undef                       if !_is_inet($value);
 		}
 		push( @values, $value );
 	} ## end foreach my $column (@cols)

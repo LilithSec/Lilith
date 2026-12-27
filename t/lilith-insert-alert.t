@@ -112,6 +112,36 @@ subtest 'text' => sub {
 	is( $stored->{size},         3221225472,             'and a size past 2 GiB' );
 }; ## end 'text' => sub
 
+subtest 'addresses' => sub {
+	my %sagan = (
+		event_type => 'alert',
+		timestamp  => '2026-01-02T03:04:05.000000+0000',
+		host       => 'web1',
+		src_ip     => '192.0.2.1',
+		alert      => { signature_id => 5, signature => 'test', gid => 1, rev => 1 },
+	);
+	my %stored_as = (
+		'198.51.100.7'              => '198.51.100.7',
+		'2001:db8::7'               => '2001:db8::7',
+		'198.51.100.0/24'           => '198.51.100.0/24',
+		'010.001.000.007'           => '10.1.0.7',
+		'0.0.0.0'                   => '0.0.0.0',
+		'198.51.100.7, 203.0.113.9' => undef,
+		'198.51.100.7:8080'         => undef,
+		'unknown'                   => undef,
+		''                          => undef,
+		'256.1.1.1'                 => undef,
+	);
+	for my $xff ( sort keys %stored_as ) {
+		my $stored = store( 'sagan', { %sagan, xff => $xff } );
+		is( $stored->{xff},                         $stored_as{$xff}, 'xff "' . $xff . '"' );
+		is( $stored->{src_ip},                      '192.0.2.1',      '... with the rest of it as it was' );
+		is( decode_json( $stored->{raw} )->{xff}, $xff,             '... and raw has it as it came' );
+	}
+
+	is( store( 'suricata', { %suricata, dest_ip => 'nope' } )->{dest_ip}, undef, 'and the same for dest_ip' );
+}; ## end 'addresses' => sub
+
 eval { $lilith->insert_alert( type => 'suricata', row => { instance => 'foo-pie' } ) };
 like( $@, qr/null value/, 'still dies on one that can not be stored' );
 
