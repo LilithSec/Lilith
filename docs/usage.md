@@ -474,6 +474,10 @@ leaves the connection up, so one malformed alert does not cost the rest of the
 batch. Idle connections are never timed out, since a sensor may go quiet
 between alerts.
 
+An alert may be up to 16 MiB either way, which the `MOJO_MAX_MESSAGE_SIZE`
+environment variable of the receiver changes, in bytes. A frame larger than
+that does close the connection.
+
 [Lilu](https://github.com/LilithSec/App-Lilu) picks between the two with its
 `lilith_websocket` config value.
 

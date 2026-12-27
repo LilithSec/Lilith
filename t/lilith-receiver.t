@@ -445,6 +445,57 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 	ok( ( !grep { $_->{row}{instance} !~ /^foo-/ } @seen ), 'only permitted instances ever reached insert_alert' );
 }
 
+# --- how large a frame may be ----------------------------------------------
+{
+	# A frame that closes the connection leaves message_ok waiting for good.
+	my $time_limit = Mojo::IOLoop->timer( 30 => sub { BAIL_OUT('no answer to a frame'); } );
+
+	no warnings qw(redefine once);
+	local *Lilith::receiver_apikey_auth = sub { return { id => 1, allowed_instances => undef }; };
+	local *Lilith::insert_alert         = sub { my ( $self, %o ) = @_; return length( $o{row}{raw} ); };
+	use warnings qw(redefine once);
+
+	my $H   = { Authorization => 'Bearer k' };
+	my $row = sub { return { json => { instance => 'foo', raw => 'x' x $_[0] } }; };
+
+	my $t = _app();
+	$t->websocket_ok( '/eve/suricata_alerts' => $H )
+		->send_ok( $row->(2_000_000) )
+		->message_ok('a alert past the default frame limit of Mojolicious is answered')
+		->json_message_is( '/id', 2_000_000, 'and arrives whole' )
+		->send_ok( $row->(10) )
+		->message_ok('with the connection still up')
+		->finish_ok;
+
+	# with the limit lowered, a POST and a frame of the same size are both refused
+	$t = _app();
+	$t->app->max_request_size(100_000);
+	$t->post_ok( '/eve/suricata_alerts' => $H, %{ $row->(200_000) } );
+	isnt( $t->tx->res->code, 201, 'a POST past the limit is refused' );
+	$t->websocket_ok( '/eve/suricata_alerts' => $H )
+		->send_ok( $row->(50_000) )
+		->message_ok('a frame within the limit is answered')
+		->json_message_is( '/id', 50_000 )
+		->send_ok( $row->(200_000) )
+		->finished_ok(1009);
+
+	# 0 means no limit for a POST, so has to for a frame
+	$t = _app();
+	$t->app->max_request_size(0);
+	$t->websocket_ok( '/eve/suricata_alerts' => $H )
+		->send_ok( $row->(2_000_000) )
+		->message_ok('a frame with no limit is answered')
+		->json_message_is( '/id', 2_000_000 )
+		->finish_ok;
+
+	# one set just for frames is left alone
+	local $ENV{MOJO_MAX_WEBSOCKET_SIZE} = 1000;
+	$t = _app();
+	$t->websocket_ok( '/eve/suricata_alerts' => $H )->send_ok( $row->(2000) )->finished_ok(1009);
+
+	Mojo::IOLoop->remove($time_limit);
+}
+
 # --- an unknown table closes the socket ------------------------------------
 {
 	my $t = _app();

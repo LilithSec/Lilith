@@ -71,6 +71,10 @@ unknown C<:table> is refused with the same C<404> the POST path returns, so no
 dead-end socket is ever opened. Idle connections are not timed out, since a
 streaming sensor may pause between alerts.
 
+A frame may be as large as a POST may be, 16 MiB unless C<MOJO_MAX_MESSAGE_SIZE>
+says otherwise. One past that closes the connection.
+C<MOJO_MAX_WEBSOCKET_SIZE> sets a limit just for frames.
+
 =head2 AUTH
 
 Keys live in the database (the C<receiver_apikeys> table), managed with the
@@ -297,6 +301,13 @@ sub _ingest_ws {
 	# A streaming connection is meant to idle between alerts, so do not let the
 	# server time it out; the pushing side (App::Lilu) drops its timeout too.
 	$c->inactivity_timeout(0);
+
+	# Mojolicious closes the connection over a frame past its limit, which by
+	# default is far below that of a POST. Take the limit of the POST instead, so
+	# an alert fits over both or neither. A limit of 0 there means none.
+	if ( !$ENV{MOJO_MAX_WEBSOCKET_SIZE} ) {
+		$c->tx->max_websocket_size( $c->req->max_message_size || 'inf' );
+	}
 
 	# One frame == one alert row (the JSON body of the POST path). Decode it
 	# ourselves so a frame that is not JSON at all gets an error frame back
