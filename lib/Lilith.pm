@@ -1374,6 +1374,10 @@ the ones of those just for Suricata or Sagan, are left out of every count. A
 class may be given by its full name, in any case, or by its short one as
 C<get_short_class> returns it, which has to match exactly.
 
+If the database can not be reached or a query fails, C<error> in what is
+returned is 1 and C<errorString> says why. The counts are then not to be
+trusted.
+
 =cut
 
 sub extend {
@@ -1418,11 +1422,11 @@ sub extend {
 	);
 	my %found_rows_by_daemon = ( suricata => [], sagan => [] );
 	eval {
-		my $dbh;
-		eval { $dbh = DBI->connect_cached( $self->{dsn}, $self->{user}, $self->{pass} ); };
-		if ($@) {
-			die( 'DBI->connect_cached failure.. ' . $@ );
-		}
+		# DBI warns of errors as well as dying of them. What is returned already
+		# says what went wrong, and snmpd may mix STDERR in with the output.
+		local $SIG{__WARN__} = $self->{debug} ? $SIG{__WARN__} : sub { };
+
+		my $dbh = $self->_escalation_dbh;
 
 		my $hostname = hostname;
 

@@ -15,6 +15,8 @@ Revision history for Lilith
 		   malscore takes decimals.
 		 - extend: actually apply the class_ignore and sid_ignore
 		   options and their per-type versions.
+		 - extend: report a failed query as an error instead of as
+		   no alerts.
 		 - search(): the port and ip filters take '!' negation, the
 		   comparison operators, and comma separated values.
 		 - search(): an explicit start/end window as an alternative to

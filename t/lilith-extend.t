@@ -103,7 +103,30 @@ for my $daemon ( [ 'suricata', 'sagan' ], [ 'sagan', 'suricata' ] ) {
 	is( $data->{ $other . '_totals' }{total},    6, '... leave ' . $other . ' alone' );
 }
 
+# Runs extend expecting it to fail, checking the error matches the regex and that
+# it kept quiet about it on STDERR.
+sub fails_with {
+	my ( $lilith, $error_regex, $name ) = @_;
+	my @warned;
+	local $SIG{__WARN__} = sub { push( @warned, $_[0] ); };
+	my $extend = $lilith->extend;
+	is( $extend->{error}, 1, $name . ' is an error' );
+	like( $extend->{errorString}, $error_regex, '... saying why' );
+	is_deeply( \@warned, [], '... with nothing warned' );
+	return;
+} ## end sub fails_with
+
+my $lilith = Lilith->new( dsn => $pg->dsn, user => $pg->user, pass => $pg->pass );
+foreach my $table ( 'suricata_alerts', 'sagan_alerts' ) {
+	$dbh->do( 'alter table ' . $table . ' rename to renamed;' );
+	fails_with( $lilith, qr/relation "$table" does not exist/, 'a failed query of ' . $table );
+	$dbh->do( 'alter table renamed rename to ' . $table . ';' );
+}
+is( $lilith->extend->{error}, 0, 'fine again once the tables are' );
+
 $dbh->disconnect;
 $pg->stop;
+
+fails_with( $lilith, qr/connect_cached failure/, 'a database that is down' );
 
 done_testing();
