@@ -22,6 +22,9 @@ Revision history for Lilith
 		   used on /logs and /dashboard too.
 		 - Widen cape_alerts.malscore to double precision; CAPE's
 		   malscore is fractional and aborted the INSERT.
+		 - Widen suricata_alerts' flow counters and gid, and
+		   cape_alerts.size, to bigint; past 2 GiB they aborted the
+		   INSERT, or the dashboard's byte totals. Rewrites both tables.
 		 - Ingest Baphomet's judgment EVE into a new baphomet_alerts
 		   table, wired into search, the CLI, Lilith::Stats, and the
 		   dashboard. Lilith::Receiver takes it over both transports,

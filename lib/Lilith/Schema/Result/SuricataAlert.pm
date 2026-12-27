@@ -99,22 +99,22 @@ __PACKAGE__->table("suricata_alerts");
 
 =head2 flow_pkts_toserver
 
-  data_type: 'integer'
+  data_type: 'bigint'
   is_nullable: 1
 
 =head2 flow_bytes_toserver
 
-  data_type: 'integer'
+  data_type: 'bigint'
   is_nullable: 1
 
 =head2 flow_pkts_toclient
 
-  data_type: 'integer'
+  data_type: 'bigint'
   is_nullable: 1
 
 =head2 flow_bytes_toclient
 
-  data_type: 'integer'
+  data_type: 'bigint'
   is_nullable: 1
 
 =head2 flow_start
@@ -136,7 +136,7 @@ __PACKAGE__->table("suricata_alerts");
 
 =head2 gid
 
-  data_type: 'integer'
+  data_type: 'bigint'
   is_nullable: 1
 
 =head2 sid
@@ -199,13 +199,13 @@ __PACKAGE__->add_columns(
 	"app_proto",
 	{ data_type => "varchar", is_nullable => 1, size => 255 },
 	"flow_pkts_toserver",
-	{ data_type => "integer", is_nullable => 1 },
+	{ data_type => "bigint", is_nullable => 1 },
 	"flow_bytes_toserver",
-	{ data_type => "integer", is_nullable => 1 },
+	{ data_type => "bigint", is_nullable => 1 },
 	"flow_pkts_toclient",
-	{ data_type => "integer", is_nullable => 1 },
+	{ data_type => "bigint", is_nullable => 1 },
 	"flow_bytes_toclient",
-	{ data_type => "integer", is_nullable => 1 },
+	{ data_type => "bigint", is_nullable => 1 },
 	"flow_start",
 	{ data_type => "timestamp with time zone", is_nullable => 1 },
 	"classification",
@@ -213,7 +213,7 @@ __PACKAGE__->add_columns(
 	"signature",
 	{ data_type => "varchar", is_nullable => 1, size => 2048 },
 	"gid",
-	{ data_type => "integer", is_nullable => 1 },
+	{ data_type => "bigint", is_nullable => 1 },
 	"sid",
 	{ data_type => "bigint", is_nullable => 1 },
 	"rev",

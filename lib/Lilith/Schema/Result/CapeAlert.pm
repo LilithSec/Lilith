@@ -152,7 +152,7 @@ __PACKAGE__->table("cape_alerts");
 
 =head2 size
 
-  data_type: 'integer'
+  data_type: 'bigint'
   is_nullable: 1
 
 =head2 raw
@@ -228,7 +228,7 @@ __PACKAGE__->add_columns(
 	"dest_port",
 	{ data_type => "integer", is_nullable => 1 },
 	"size",
-	{ data_type => "integer", is_nullable => 1 },
+	{ data_type => "bigint", is_nullable => 1 },
 	"raw",
 	{ data_type => "jsonb", is_nullable => 0 },
 	"escalations",

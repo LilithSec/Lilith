@@ -74,13 +74,24 @@ subtest 'integers' => sub {
 		'suricata',
 		{
 			%suricata,
-			flow => { bytes_toclient => 3221225472, bytes_toserver => 2147483647, pkts_toclient => 12 },
+			src_port => 3221225472,
+			flow_id  => '99999999999999999999',
+			alert    => { %{ $suricata{alert} }, gid => 4294967295 },
+			flow     => { bytes_toclient => 3221225472, bytes_toserver => 2147483647, pkts_toclient => 12 },
 		}
 	);
-	is( $stored->{flow_bytes_toclient},                             undef,      'out of range is NULL' );
-	is( $stored->{flow_bytes_toserver},                             2147483647, 'the largest that fits is kept' );
-	is( $stored->{flow_pkts_toclient},                              12,         'as is a ordinary one' );
-	is( decode_json( $stored->{raw} )->{flow}{bytes_toclient}, 3221225472, 'raw has the real value' );
+	is( $stored->{flow_bytes_toclient}, 3221225472, 'a flow past 2 GiB is kept' );
+	is( $stored->{gid},                 4294967295, 'as is the largest gid Suricata has' );
+	is( $stored->{flow_pkts_toclient},  12,         'and a ordinary value' );
+	is( $stored->{src_port},            undef,      'out of range for a integer is NULL' );
+	is( $stored->{flow_id},             undef,      'as is out of range for a bigint' );
+	is( decode_json( $stored->{raw} )->{src_port}, 3221225472, 'raw has the real value' );
+
+	# two that each fit in 32 bits, but not once added together
+	store( 'suricata', { %suricata, flow => { bytes_toclient => 2000000000, bytes_toserver => 2000000000 } } );
+	my $total = $lilith->stats->top( table => 'suricata', column => 'instance', measure => 'bytes',
+		start => '2026-01-01', end => '2026-01-03' );
+	is( $total->[0]{count}, 3221225472 + 2147483647 + 4000000000, 'the dashboard can total them' );
 }; ## end 'integers' => sub
 
 subtest 'text' => sub {
@@ -92,11 +103,13 @@ subtest 'text' => sub {
 			malscore   => 1.5,
 			row        => { id => 1, target => '/tmp/foo.exe' },
 			http       => { url => $url, hostname => 'foo.example.com' },
+			fileinfo   => { size => 3221225472 },
 		}
 	);
 	is( $stored->{url},          substr( $url, 0, 255 ), 'cut to the size of the column, by character' );
 	is( $stored->{url_hostname}, 'foo.example.com',      'one that fits is kept' );
 	is( $stored->{malscore},     1.5,                    'as is a number' );
+	is( $stored->{size},         3221225472,             'and a size past 2 GiB' );
 }; ## end 'text' => sub
 
 eval { $lilith->insert_alert( type => 'suricata', row => { instance => 'foo-pie' } ) };

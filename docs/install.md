@@ -121,6 +121,13 @@ band. The index set is in
 `share/migrations/PostgreSQL/deploy/5/001-auto.sql`; it is a conservative
 default and any index a deployment does not search or graph by can be dropped.
 
+The 20 → 21 step makes the flow counters 64-bit, which rewrites
+`suricata_alerts` and `cape_alerts`. Searches and ingest on those tables wait
+until it is done, and it needs free disk space for a second copy of each,
+indexes included; `lilith db_size` shows how big they are. Ingest is not lost,
+as the tailer catches up afterwards, but on a large database plan for the
+downtime. Running `lilith prune` first leaves less to rewrite.
+
 Both commands wrap `DBIx::Class::Migration`, so the underlying `dbic-migration`
 CLI still works if you need it. If coming from an old unversioned schema
 (pre 3.0.0), mark it as version 1 with `dbic-migration` first, then run

@@ -23,7 +23,10 @@ sub description {
 		. "use deploy instead.\n\n"
 		. "The 4 -> 5 step adds indexes to existing tables: a plain CREATE INDEX blocks\n"
 		. "writes (the ingest daemon and the receiver) until each finishes building, while\n"
-		. "reads keep working, so run it during a quiet window on a busy sensor.";
+		. "reads keep working, so run it during a quiet window on a busy sensor.\n\n"
+		. "The 20 -> 21 step rewrites suricata_alerts and cape_alerts. Neither can be read\n"
+		. "or written until it is done, and it needs free disk space for a second copy of\n"
+		. "each, so plan for the downtime on a large database.";
 } ## end sub description
 
 # Upgrade the database to the current schema.

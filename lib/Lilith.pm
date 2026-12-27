@@ -806,7 +806,8 @@ sub insert_alert {
 		:                       'baphomet_alerts';
 	my @cols = @{ $alert_columns{$type} };
 
-	my $source = Lilith::Schema->source( ucfirst($type) . 'Alert' );
+	my $source      = Lilith::Schema->source( ucfirst($type) . 'Alert' );
+	my %largest_for = ( integer => 2147483647, bigint => 9223372036854775807 );
 	my @values;
 	foreach my $column (@cols) {
 		my $value       = $row->{$column};
@@ -821,8 +822,8 @@ sub insert_alert {
 		} elsif ( defined($value) && $data_type eq 'varchar' ) {
 			$value =~ s/\x00//g;
 			$value = substr( $value, 0, $column_info->{size} );
-		} elsif ( defined($value) && $data_type eq 'integer' && $value =~ /^-?[0-9]+$/ && abs($value) > 2147483647 ) {
-			$value = undef;
+		} elsif ( defined($value) && $largest_for{$data_type} && $value =~ /^-?[0-9]+$/ ) {
+			$value = undef if abs($value) > $largest_for{$data_type};
 		}
 		push( @values, $value );
 	} ## end foreach my $column (@cols)

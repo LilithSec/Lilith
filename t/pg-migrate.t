@@ -853,6 +853,75 @@ sub column_exists {
 	$dbh->disconnect;
 }
 
+# ---------------------------------------------------------------------------
+# Phase 5: the 20 -> 21 -> 20 round trip (64-bit counters) over tables with rows
+# in them, as what matters is that the rewrite keeps what was there.
+# ---------------------------------------------------------------------------
+{
+	my $wide_dsn = $pg->create_db('lilith_bigint');
+
+	my $mig = DBIx::Class::Migration->new(
+		schema_class => 'Lilith::Schema',
+		schema_args  => [ $wide_dsn, $pg->user, $pg->pass ],
+	);
+	$mig->dbic_dh->install( { version => 20 } );
+
+	my $dbh           = $pg->dbh($wide_dsn);
+	my @flow_columns  = qw( flow_pkts_toserver flow_bytes_toserver flow_pkts_toclient flow_bytes_toclient gid );
+	my $insert_alert  = 'insert into suricata_alerts ( instance, host, timestamp, event_id, raw, '
+		. join( ', ', @flow_columns )
+		. q{ ) values ( 'foo-pie', 'sensor1', now(), ?, ?::jsonb, ?, ?, ?, ?, ? );};
+	my $insert_sample = q{insert into cape_alerts ( instance, target, instance_host, malscore, raw, size )}
+		. q{ values ( 'cape', ?, 'sensor1', 1, '{}', ? );};
+	my $flow_values = sub {
+		my ($event_id) = @_;
+		return $dbh->selectrow_arrayref(
+			'select ' . join( ', ', @flow_columns ) . ' from suricata_alerts where event_id = ?;',
+			undef, $event_id );
+	};
+	my $indexes = sub {
+		return $dbh->selectcol_arrayref(
+			q{select indexdef from pg_indexes where tablename in ( 'suricata_alerts', 'cape_alerts' ) order by 1;});
+	};
+	my $indexes_before = $indexes->();
+
+	my $raw = '{"alert":{"severity":1,"signature":"test CVE-2021-44228"}}';
+	$dbh->do( $insert_alert,  undef, 'old', $raw, 1, 2147483647, 3, undef, 5 );
+	$dbh->do( $insert_sample, undef, 'old.exe', 1234 );
+
+	$mig->dbic_dh->upgrade;    # 20 -> 21
+	is_deeply( $flow_values->('old'), [ 1, 2147483647, 3, undef, 5 ], 'the 20 -> 21 upgrade kept what was there' );
+	my $generated = $dbh->selectrow_hashref(q{select severity, cves from suricata_alerts where event_id = 'old';});
+	is_deeply( $generated, { severity => '1', cves => ['CVE-2021-44228'] }, 'the generated columns included' );
+	is_deeply( $indexes->(), $indexes_before, 'and the indexes' );
+
+	$dbh->do( $insert_alert,  undef, 'new', $raw, 6, 3221225472, 4294967296, 7, 4294967295 );
+	$dbh->do( $insert_sample, undef, 'new.exe', 3221225472 );
+	is_deeply(
+		$flow_values->('new'),
+		[ 6, 3221225472, 4294967296, 7, 4294967295 ],
+		'and values past 32 bits now fit'
+	);
+
+	{
+		no warnings qw(redefine once);
+		local $Lilith::Schema::VERSION = 20;
+		my $down = DBIx::Class::Migration->new(
+			schema_class => 'Lilith::Schema',
+			schema_args  => [ $wide_dsn, $pg->user, $pg->pass ],
+		);
+		$down->dbic_dh->downgrade;    # 21 -> 20
+	}
+	is_deeply( $flow_values->('old'), [ 1, 2147483647, 3, undef, 5 ], 'the 21 -> 20 downgrade kept what fits' );
+	is_deeply( $flow_values->('new'), [ 6, undef, undef, 7, undef ],  'and made NULL what does not' );
+	is_deeply(
+		$dbh->selectall_arrayref('select target, size from cape_alerts order by id;'),
+		[ [ 'old.exe', 1234 ], [ 'new.exe', undef ] ],
+		'sample sizes the same'
+	);
+	$dbh->disconnect;
+}
+
 $pg->stop;
 
 done_testing;
