@@ -9,8 +9,9 @@ use Lilith                 ();
 use Lilith::Schema         ();
 use DBIx::Class::Migration ();
 
-# Negated search filters against rows with nothing in the column, on a real
-# PostgreSQL server, as it is how NULL compares there that matters.
+# How the values of a search filter combine, and negated ones against rows with
+# nothing in the column. On a real PostgreSQL server, as it is how NULL compares
+# there that matters.
 use TestPG ();
 
 plan skip_all => 'PostgreSQL server binaries (initdb/pg_ctl/postgres) not found'
@@ -60,6 +61,11 @@ my @searches = (
 	[ { sid           => ['!5'] },                               'other bare' ],
 	[ { sid           => [ '!5', '!6' ] },                       'bare' ],
 	[ { dest_port     => [ '!80', '>10' ] },                     'full' ],
+	[ { sid           => [ '5', '6' ] },                         'full other no-dest' ],
+	[ { sid           => '5,6' },                                'full other no-dest' ],
+	[ { src_port      => [ '22,1000', '!22' ] },                 'other' ],
+	[ { src_port      => '>=20,<1000' },                         'full no-dest' ],
+	[ { src_port      => ['>=20,<=1000,!22'] },                  'other' ],
 	[ { dest_locality => 'internal' },                           'full other' ],
 	[ { dest_locality => '!internal' },                          'no-dest bare' ],
 	[ { dest_locality => '!external' },                          'full other no-dest bare' ],

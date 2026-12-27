@@ -175,6 +175,22 @@ is_deeply(
 	'positive and negated dest_ports are ANDed together'
 );
 
+$search = port_search( [ '22', '!443', '80' ] );
+is_deeply(
+	$search->{dest_port},
+	[ '-and' => { '-in' => [ '22', '80' ] }, [ { '!=' => '443' }, undef ] ],
+	'several positive dest_ports become one -in, ANDed with the rest'
+);
+
+is_deeply( port_search('22, 80,')->{dest_port}, { '-in' => [ '22', '80' ] }, 'a comma separated string is split' );
+is( port_search( [ '', ',' ] )->{dest_port}, undef, 'only blanks add nothing' );
+eval { port_search('22,ssh'); };
+like( $@, qr/"ssh" does not appear to be a valid item/, 'one bad item of a list dies naming it' );
+
+my @given = ('!22');
+port_search( \@given );
+is_deeply( \@given, ['!22'], 'what was passed is not changed' );
+
 # Confirm the generated SQL actually excludes a negated port, end to end.
 {
 	require SQL::Abstract;

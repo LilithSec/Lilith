@@ -11,6 +11,7 @@ Revision history for Lilith
 		   instead of dropping them.
 		 - search(): fix multi-value numeric filters being ORed instead
 		   of ANDed, so e.g. dest_port "!22, !443" filtered nothing.
+		   Plain numbers are ORed, and all may be comma separated.
 		 - search(): the port and ip filters take '!' negation, the
 		   comparison operators, and comma separated values.
 		 - search(): an explicit start/end window as an alternative to

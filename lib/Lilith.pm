@@ -1599,8 +1599,10 @@ not apply to, so a '%' is matched as part of the value.
     # will become "and src_ip = '192.168.1.2'"
     src_ip => '192.168.1.2',
 
-Below are a list of numeric items. The value taken is an array and anything
-prefixed '!' with add as a and not equal.
+Below are a list of numeric items. Several values may be given, as an array,
+a comma separated string, or both. Plain numbers are ORed together. Ones
+prefixed with '!', which negates, or with <, <=, >, or >= are each ANDed, so
+two of the latter make a range.
 
     - src_port
     - dest_port
@@ -1612,8 +1614,11 @@ prefixed '!' with add as a and not equal.
     - malscore
     - task
 
-    # will become "and src_port = '22' and src_port != ''512'"
-    src_port => ['22', '!512'],
+    # will become "and src_port in ( '22', '80' )"
+    src_port => ['22', '80'],
+
+    # will become "and src_port >= '1000' and src_port < '2000' and src_port != '1512'"
+    src_port => '>=1000,<2000,!1512',
 
 Below are a list of string items. A '!' prefix negates one and a '%' makes it
 a LIKE.
@@ -2123,8 +2128,9 @@ sub search {
 	foreach my $item (@numeric) {
 		if ( defined( $opts{$item} ) && $table_has_column{$item} ) {
 			# process each item
-			my @found;
-			foreach my $arg ( @{ $opts{$item} } ) {
+			my @equals;    # plain numbers, any one of which will do
+			my @found;     # everything else, all of which have to hold
+			foreach my $arg ( map { split( /,/, $_ ) } _filter_values( $opts{$item} ) ) {
 				$arg =~ s/[\ \t]//g;
 
 				my $equality = '=';
@@ -2161,11 +2167,16 @@ sub search {
 					# if we get here, it means we don't have a valid use case for what ever was passed and should error
 					die( '"' . $arg . '" does not appear to be a valid item for a numeric search for the ' . $item );
 				}
-				if ( defined($number) ) {
+				if ( defined($number) && $equality eq '=' ) {
+					push( @equals, $number );
+				} elsif ( defined($number) ) {
 					# the undef is an "or is null", as a comparison to NULL is never true
 					push( @found, $equality eq '!=' ? [ { '!=' => $number }, undef ] : { $equality => $number } );
 				}
-			} ## end foreach my $arg ( @{ $opts{$item} } )
+			} ## end foreach my $arg ( map { split( /,/, $_ ) } _filter_values...)
+			if (@equals) {
+				unshift( @found, @equals > 1 ? { '-in' => \@equals } : { '=' => $equals[0] } );
+			}
 			if ( defined( $found[0] ) && !defined( $found[1] ) ) {
 				$search->{$item} = $found[0];
 			} elsif ( defined( $found[0] ) && defined( $found[1] ) ) {
