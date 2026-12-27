@@ -6,7 +6,8 @@
 # what stops an alert being escalated twice, so a generous window is safe.
 # --dry-run reports what would fire and sends nothing, leaving the alerts
 # unstamped so a real run still sees them. Exits 0 either way -- a rule that
-# matched nothing is not an error.
+# matched nothing is not an error, and nor is another run still going, in which
+# case this one says so and does nothing.
 #
 #     lilith auto_escalate --dry-run
 #     lilith auto_escalate -m 60 --tables suricata,cape
@@ -31,7 +32,7 @@ sub opt_spec {
 	);
 } ## end sub opt_spec
 
-# Scan each table in turn and render the summaries.
+# Scan the tables and render the summaries.
 #
 # All four tables are scanned by default, baphomet included, so a rule scoped
 # to it can fire. That is not the same as the default a rule with no tables of
@@ -45,8 +46,9 @@ sub opt_spec {
 #
 # Returns: whatever the chosen renderer returned. Prints one row per
 # rule/alert match, or a bare per-table row when a table matched nothing.
-# Exits 0 whether or not anything was escalated; a database or target failure
-# dies out of Lilith.
+# With another run still going, says so on STDERR and prints an empty table or
+# array. Exits 0 whether or not anything was escalated; a database failure dies
+# out of Lilith.
 sub execute {
 	my ( $self, $opt, $args ) = @_;
 
@@ -56,33 +58,30 @@ sub execute {
 	# is scanned so a rule scoped to it can fire, but stays out of the rule-tables
 	# default, so a rule that names no tables never escalates baphomet.
 	my @tables = grep { $_ ne '' } split( /\s*,\s*/, defined( $opt->{tables} ) ? $opt->{tables} : '' );
-	if ( !@tables ) {
-		@tables = ( 'suricata', 'sagan', 'cape', 'baphomet' );
-	}
 
 	my $by = $opt->{by};
 	if ( !defined($by) || $by eq '' ) {
 		$by = 'auto';
 	}
 
-	my @summaries;
-	foreach my $ae_table (@tables) {
-		my $result = $lilith->auto_escalate(
-			table           => $ae_table,
-			go_back_minutes => $opt->{m},
-			dry_run         => ( $opt->{dry_run} ? 1 : 0 ),
-			requested_by    => $by,
-		);
-		push( @summaries, @{$result} );
+	my $summaries = $lilith->auto_escalate(
+		tables          => \@tables,
+		go_back_minutes => $opt->{m},
+		dry_run         => ( $opt->{dry_run} ? 1 : 0 ),
+		requested_by    => $by,
+	);
+	if ( !defined($summaries) ) {
+		print STDERR "another auto_escalate run is still going; nothing done\n";
+		$summaries = [];
 	}
 
 	return $self->output_dispatch(
 		$opt,
-		json  => sub { $self->print_json( \@summaries, $opt->{pretty} ) },
+		json  => sub { $self->print_json( $summaries, $opt->{pretty} ) },
 		table => sub {
 			my $tb = $self->table( 'Table', 'Scanned', 'Rules', 'Matched', 'Alert', 'Rule', 'Targets', 'Status' );
 			my @td;
-			foreach my $summary (@summaries) {
+			foreach my $summary ( @{$summaries} ) {
 				if ( !@{ $summary->{escalations} } ) {
 					push(
 						@td,
@@ -105,7 +104,7 @@ sub execute {
 						]
 					);
 				} ## end foreach my $entry ( @{ $summary->{escalations} ...})
-			} ## end foreach my $summary (@summaries)
+			} ## end foreach my $summary ( @{$summaries} )
 			$tb->add_rows( \@td );
 			print $tb->draw;
 

@@ -79,8 +79,14 @@ opt-in: a rule has to name `baphomet` itself.
 within its `-m` window that have not been considered yet, and escalates
 each match to the rule's targets through the same path as a manual
 escalation — same audit trail, same per-row `escalations` array. Each
-alert's `auto_escalated` timestamp marks it considered, so it is evaluated
-exactly once no matter how the windows overlap.
+alert's `auto_escalated` timestamp marks it considered, so it is not
+evaluated again no matter how the windows overlap. An alert a rule matched is
+marked once it has been sent everywhere it is going. If a run dies, the next
+one carries on from the alert it died on, which is the only one that may be
+sent twice. A send that fails is recorded as failed and not retried.
+
+Only one run goes at a time. If the last one is still sending when the next
+starts, the new one says so and does nothing.
 
 Run it periodically — ready made systemd timer units and a cron.d entry ship
 under `rc/`, both every five minutes with `-m 60`; see

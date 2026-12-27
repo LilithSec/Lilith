@@ -3396,11 +3396,17 @@ sub auto_escalation_preview {
 Evaluates the enabled auto escalation rules against recently ingested
 alerts and, for each match, escalates the alert to the rule's targets
 via escalate(). Each scanned alert is stamped with a auto_escalated
-time so it is considered exactly once, regardless of whether a rule
-matched.
+time so it is not considered again, regardless of whether a rule
+matched. One that matched is stamped once it has been escalated to
+everything it is going to, so if a run dies, the next carries on from the
+alert it died on. A send that failed is not retried.
 
-The C<table> option limits processing to a single table type; when
-omitted all four (suricata/sagan/cape/baphomet) are processed. baphomet is
+Only one run may be going at a time, held to by a PostgreSQL advisory
+lock that goes away with the run. If there is already one, this does
+nothing and returns undef. A dry run neither takes the lock nor minds it.
+
+The C<tables> option is an array ref of the table types to process; when
+omitted all four (suricata/sagan/cape/baphomet) are. baphomet is
 scanned so a rule scoped to it can fire, but is not in the rule-tables default,
 so a rule that names no tables never escalates baphomet.
 C<go_back_minutes> bounds how far back to look for alerts that have not
@@ -3415,10 +3421,17 @@ and C<escalations> (an array ref of per-match details).
 
     my $summaries = $lilith->auto_escalate(
                                             go_back_minutes => 5,
-                                            dry_run         => 1,
+                                            tables          => [ 'suricata', 'cape' ],
                                            );
+    if ( !defined($summaries) ) {
+        print "another run is still going\n";
+    }
 
 =cut
+
+# The advisory lock an auto_escalate run holds. The number means nothing; it
+# only has to be the same for every run and used for nothing else.
+my $AUTO_ESCALATE_LOCK = 5150666;
 
 sub auto_escalate {
 	my ( $self, %opts ) = @_;
@@ -3426,7 +3439,10 @@ sub auto_escalate {
 	# baphomet is scanned alongside the others so a rule scoped to it can fire;
 	# it is not in the rule-tables default, so an existing rule that named no
 	# tables (defaulting to suricata/sagan/cape) never escalates baphomet.
-	my @tables = defined( $opts{table} ) ? ( $opts{table} ) : ( 'suricata', 'sagan', 'cape', 'baphomet' );
+	my @tables
+		= ref( $opts{tables} ) eq 'ARRAY' && @{ $opts{tables} }
+		? @{ $opts{tables} }
+		: ( 'suricata', 'sagan', 'cape', 'baphomet' );
 	foreach my $table (@tables) {
 		$self->_validate_table($table);
 	}
@@ -3445,20 +3461,39 @@ sub auto_escalate {
 	my %target_id = map { $_->{name} => $_->{id} }
 		@{ $dbh->selectall_arrayref( 'select id, name from escalation_targets;', { Slice => {} } ) };
 
+	if ( !$dry ) {
+		my ($locked) = $dbh->selectrow_array( 'select pg_try_advisory_lock(?);', undef, $AUTO_ESCALATE_LOCK );
+		if ( !$locked ) {
+			return undef;
+		}
+	}
+
 	my @summaries;
-	foreach my $table (@tables) {
-		push(
-			@summaries,
-			$self->_auto_escalate_table(
-				dbh          => $dbh,
-				table        => $table,
-				minutes      => $minutes,
-				dry_run      => $dry,
-				requested_by => $by,
-				target_id    => \%target_id,
-			)
-		);
-	} ## end foreach my $table (@tables)
+	eval {
+		foreach my $table (@tables) {
+			push(
+				@summaries,
+				$self->_auto_escalate_table(
+					dbh          => $dbh,
+					table        => $table,
+					minutes      => $minutes,
+					dry_run      => $dry,
+					requested_by => $by,
+					target_id    => \%target_id,
+				)
+			);
+		} ## end foreach my $table (@tables)
+	};
+	my $error = $@;
+
+	# The connection is a shared one that outlives this, so the lock has to be let
+	# go of here. If it can not be, the connection is gone and the lock with it.
+	if ( !$dry ) {
+		eval { $dbh->do( 'select pg_advisory_unlock(?);', undef, $AUTO_ESCALATE_LOCK ); };
+	}
+	if ( $error ne '' ) {
+		die($error);
+	}
 
 	return \@summaries;
 } ## end sub auto_escalate
@@ -3469,10 +3504,11 @@ sub auto_escalate {
 # rule names. Split out of auto_escalate so that method is just the loop over
 # tables. See auto_escalate for what the options mean to a caller.
 #
-# Every scanned alert is stamped considered at the end (unless this is a dry
-# run), matched or not, so the next run does not weigh it again. That happens
-# even when there are no rules or no alerts, which is why the early return marks
-# too.
+# Every scanned alert is stamped considered (unless this is a dry run), so the
+# next run does not weigh it again. Those no rule matched are stamped together
+# before anything is sent. Each of the rest is stamped once every rule that
+# matched it has been dealt with, so a run that dies does not leave ones already
+# sent to be sent again.
 #
 # Args:
 #
@@ -3555,12 +3591,17 @@ sub _auto_escalate_table {
 		escalations => [],
 	};
 
-	if ( !@{$rules} || !@{$events} ) {
-		$self->_auto_mark( $events, $dbh, $alert_table ) if !$opts{dry_run};
-		return $summary;
+	my $matches = Lilith::AutoEscalate->evaluate( rules => $rules, events => $events );
+
+	# how many of the matches of each alert are yet to be dealt with, by alert ID
+	my %matches_left;
+	foreach my $match ( @{$matches} ) {
+		$matches_left{ $match->{event}{id} }++;
 	}
 
-	my $matches = Lilith::AutoEscalate->evaluate( rules => $rules, events => $events );
+	if ( !$opts{dry_run} ) {
+		$self->_auto_mark( [ grep { !$matches_left{ $_->{id} } } @{$events} ], $dbh, $alert_table );
+	}
 
 	foreach my $match ( @{$matches} ) {
 		my $rule  = $match->{rule};
@@ -3634,21 +3675,24 @@ sub _auto_escalate_table {
 		} ## end else [ if ( !@ids ) ]
 
 		push( @{ $summary->{escalations} }, $entry );
-	} ## end foreach my $match ( @{$matches} )
 
-	$self->_auto_mark( $events, $dbh, $alert_table ) if !$opts{dry_run};
+		$matches_left{ $event->{id} }--;
+		if ( !$opts{dry_run} && $matches_left{ $event->{id} } == 0 ) {
+			$self->_auto_mark( [$event], $dbh, $alert_table );
+		}
+	} ## end foreach my $match ( @{$matches} )
 
 	return $summary;
 } ## end sub _auto_escalate_table
 
-# Stamps every scanned alert with auto_escalated = now() so it is not
+# Stamps the passed alerts with auto_escalated = now() so they are not
 # reconsidered on the next run. One update over an id array rather than a
 # statement per alert, since a busy window can hold thousands.
 #
 # Args:
 #
-#   - $events :: array ref of the alert rows just scanned, each a hash ref with
-#     at least an 'id'. Matched or not -- being looked at is what counts.
+#   - $events :: array ref of the alert rows that are done with, each a hash ref
+#     with at least an 'id'.
 #   - $dbh :: the DBI handle to run the update on.
 #   - $alert_table :: the real table name to update, e.g. 'suricata_alerts'.
 #     Built by the caller from the short type, never from user input.
