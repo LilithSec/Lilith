@@ -4,7 +4,8 @@
 # The sixth field is the user to run as.
 #
 # Runs daily at 03:17 and deletes alerts older than prune_days from the
-# config, 30 if unset. Add `-d <days>` to override it here, or
+# config, 30 if unset, then vacuums the tables unless prune_vacuum is false.
+# Add `-d <days>` or `--no-vacuum` to override those here, or
 # `--config /path/to/lilith.toml` (before the subcommand) for a non default
 # config file.
 #

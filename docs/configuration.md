@@ -79,11 +79,12 @@ on the chips and on the results tables' CVE badges alike.
 
 ### Pruning
 
-How long alerts are kept by `lilith prune`. See [usage](usage.md#prune).
+How `lilith prune` behaves. See [usage](usage.md#prune).
 
 | key          | description                                                 |
 |--------------|--------------------------------------------------------------|
 | `prune_days` | Days of alerts to keep. Default `30`. `lilith prune -d` overrides it. `0` and anything that is not a whole number are refused, so a typo never deletes everything. |
+| `prune_vacuum` | Boolean. Whether to vacuum the pruned tables afterwards. Default `true`. `--vacuum` and `--no-vacuum` override it. |
 
 ### The web frontend
 

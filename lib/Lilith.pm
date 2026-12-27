@@ -5141,6 +5141,13 @@ same one. Rows are deleted C<batch_size> at a time, each batch its own
 statement, so a first run on a large table does not hold one long
 transaction.
 
+Once everything is deleted, each pruned table is vacuumed and analyzed, which
+makes the space reusable and refreshes the row estimates L</db_size> reports.
+This happens even when nothing was old enough to delete. It is a plain
+C<VACUUM>, so searches and ingest carry on while it runs, but the files on
+disk seldom shrink. A table the database role may not vacuum is skipped, and
+one that fails to vacuum does not stop the others.
+
 Takes:
 
 - C<days> :: how many days of alerts to keep. A positive integer; required.
@@ -5148,15 +5155,25 @@ Takes:
   suricata, sagan, cape, baphomet.
 - C<dry_run> :: when true, count what would be deleted and delete nothing.
 - C<batch_size> :: rows per delete statement. Default 10000.
+- C<vacuum> :: whether to vacuum afterwards. Default true. A dry run never
+  does.
 
 Returns a hash ref with C<cutoff>, the cutoff timestamp as PostgreSQL printed
 it, and C<tables>, a hash ref of table type to the number of rows deleted (or
-that would be, on a dry run). Dies on a C<days> that is not a positive
-integer, an unknown table type, or if the database cannot be reached.
+that would be, on a dry run). C<vacuum> is a hash ref of table type to
+C<done>, C<skipped>, or C<failed>, and C<vacuum_errors> one of table type to
+the error for those that failed. Both are empty when nothing was to be
+vacuumed.
 
-    my $pruned = $lilith->prune( days => 30 );
-    # { cutoff => '2026-11-14 03:17:00.123+00',
-    #   tables => { suricata => 81234, sagan => 0, cape => 2, baphomet => 310 } }
+Dies on a C<days> that is not a positive integer, an unknown table type, or if
+the database cannot be reached or a delete fails. A failed vacuum is returned
+rather than died on, since the rows are already gone by then.
+
+    my $pruned = $lilith->prune( days => 30, tables => [ 'suricata', 'cape' ] );
+    # { cutoff        => '2026-11-14 03:17:00.123+00',
+    #   tables        => { suricata => 81234, cape => 2 },
+    #   vacuum        => { suricata => 'done', cape => 'done' },
+    #   vacuum_errors => {} }
 
 =cut
 
@@ -5217,7 +5234,48 @@ sub prune {
 		}
 	} ## end for my $table ( sort @tables )
 
-	return { cutoff => $cutoff, tables => \%removed };
+	my %vacuum;
+	my %vacuum_errors;
+	my $vacuum_wanted = defined $opts{vacuum} ? $opts{vacuum} : 1;
+	if ( $vacuum_wanted && !$opts{dry_run} ) {
+
+		# PostgreSQL only warns when the role may not vacuum a table, so ask
+		# first. The database owner always may. Otherwise it takes owning the
+		# table, or from version 17 on, the MAINTAIN privilege.
+		my $table_check
+			= $dbh->{pg_server_version} >= 170000
+			? q{has_table_privilege( c.oid, 'MAINTAIN' )}
+			: q{pg_has_role( c.relowner, 'USAGE' )};
+		my $may_vacuum_sql
+			= q{select pg_has_role( d.datdba, 'USAGE' ) or }
+			. $table_check
+			. q{ from pg_class c, pg_database d
+			     where c.oid = ?::regclass and d.datname = current_database();};
+
+		# Errors are handed back to the caller, so DBI need not print them too.
+		local $dbh->{PrintError} = 0;
+
+		for my $table ( sort keys %removed ) {
+			eval {
+				my ($may_vacuum) = $dbh->selectrow_array( $may_vacuum_sql, undef, $table . '_alerts' );
+				if ($may_vacuum) {
+					$dbh->do( 'vacuum (analyze) ' . $table . '_alerts;' );
+				}
+				$vacuum{$table} = $may_vacuum ? 'done' : 'skipped';
+				1;
+			} or do {
+				$vacuum{$table}        = 'failed';
+				$vacuum_errors{$table} = $@;
+			};
+		} ## end for my $table ( sort keys %removed )
+	} ## end if ( $vacuum_wanted && !$opts{dry_run} )
+
+	return {
+		cutoff        => $cutoff,
+		tables        => \%removed,
+		vacuum        => \%vacuum,
+		vacuum_errors => \%vacuum_errors,
+	};
 } ## end sub prune
 
 =head2 db_size

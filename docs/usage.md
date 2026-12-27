@@ -317,8 +317,8 @@ systemd units and a cron.d entry ship under `rc/`; see
 
 ### prune
 
-Delete alerts older than a number of days. Nothing else removes them, so
-without this the alert tables grow forever.
+Delete alerts older than a number of days, then vacuum the tables. Nothing
+else removes old alerts, so without this the alert tables grow forever.
 
 ```shell
 # what a run would delete, without deleting it
@@ -329,13 +329,17 @@ lilith prune
 
 # keep a year of suricata and sagan alerts
 lilith prune -d 365 -t suricata -t sagan
+
+# leave the vacuuming to autovacuum
+lilith prune --no-vacuum
 ```
 
 | option      | what                                                          |
 |-------------|----------------------------------------------------------------|
 | `-d`        | Days of alerts to keep. Defaults to `prune_days` from the config, else `30`. |
 | `-t`        | Table to prune: `suricata`, `sagan`, `cape`, or `baphomet`. May be repeated. Default all. |
-| `--dry-run` | Count what would be deleted without deleting it.              |
+| `--dry-run` | Count what would be deleted without deleting or vacuuming anything. |
+| `--vacuum`, `--no-vacuum` | Whether to vacuum the pruned tables afterwards. Defaults to `prune_vacuum` from the config, else on. |
 
 Each table goes by the time it is searched on: `stop` for cape, `timestamp`
 for the rest. A cape row with no `stop`, from an analysis that never
@@ -347,6 +351,17 @@ Rows are deleted 10000 at a time, so the first run on tables that have been
 growing for a long time is slow but does not lock them for its whole length.
 Run that one by hand before putting it on a timer. Ready made systemd units
 and a cron.d entry ship under `rc/`; see [install](install.md#the-prune-timer).
+
+The vacuum covers only the tables that run pruned, and happens even if nothing
+was deleted. It is a plain `VACUUM (ANALYZE)`: searches and ingest carry on
+while it runs, and the space becomes reusable for new alerts, but the files on
+disk seldom shrink.
+
+The database user needs to own the tables or the database to vacuum them, or
+from PostgreSQL 17 on, hold `MAINTAIN` on the tables. Those it may not vacuum
+are reported as `skipped`. If a vacuum fails, the report is still printed,
+followed by the error, and the exit status is non-zero. The deletes stand
+either way.
 
 ### db_size
 
@@ -375,9 +390,9 @@ database size also counts PostgreSQL's own catalogs, so it is more than the
 tables add up to.
 
 Sizes usually stay the same after `lilith prune`. Deleted rows become dead
-rows, and vacuuming those frees the space for new alerts but seldom returns it
-to the OS. `VACUUM FULL` does return it, but locks the table while it runs and
-needs room for a second copy of it.
+rows, and the vacuum it does frees their space for new alerts but seldom
+returns it to the OS. `VACUUM FULL` does return it, but locks the table while
+it runs and needs room for a second copy of it.
 
 ### And the rest
 

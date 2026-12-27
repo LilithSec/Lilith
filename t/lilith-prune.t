@@ -10,6 +10,7 @@ use Lilith::CLI            ();
 use Lilith::Schema         ();
 use DBIx::Class::Migration ();
 use JSON                   ();
+use TOML::Tiny             ();
 
 # Lilith::prune and `lilith prune` against a real PostgreSQL server: TestPG
 # initdb's a throwaway cluster and the schema is deployed into it.
@@ -176,5 +177,138 @@ is( counts()->{sagan}, 2, 'and the old sagan row is gone' );
 ( $out, $err ) = run_cmd( output => 'table' );
 is( $err, '', 'table output does not die' );
 like( $out, qr/kept 30 days; cutoff: /, 'table output ends with the cutoff line' );
+
+# ---------------------------------------------------------------------------
+# Vacuuming
+# ---------------------------------------------------------------------------
+
+# The row estimate PostgreSQL holds for a table. load_rows truncates, which
+# resets it to 0 or below, so above that means the table has been vacuumed or
+# analyzed since. Autovacuum leaves tables this small alone.
+sub estimate {
+	my ($table) = @_;
+	return $dbh->selectrow_array( 'select reltuples from pg_class where oid = ?::regclass', undef, $table . '_alerts' );
+}
+
+my %all_done = map { $_ => 'done' } qw(suricata sagan cape baphomet);
+
+load_rows();
+$pruned = $lilith->prune( days => 30 );
+is_deeply( $pruned->{vacuum},        \%all_done, 'every pruned table is vacuumed by default' );
+is_deeply( $pruned->{vacuum_errors}, {},         'without errors' );
+is( estimate('suricata') + 0, 2, 'the row estimate is refreshed' );
+
+# last_vacuum is only set by a real VACUUM, not by ANALYZE. It may take a moment
+# to show on another connection.
+my $last_vacuum;
+for ( 1 .. 50 ) {
+	($last_vacuum)
+		= $dbh->selectrow_array(q{select last_vacuum from pg_stat_user_tables where relname = 'suricata_alerts'});
+	last if defined $last_vacuum;
+	select( undef, undef, undef, 0.1 );
+}
+ok( defined $last_vacuum, 'and it was a vacuum, not just an analyze' );
+
+$pruned = $lilith->prune( days => 30 );
+is( $pruned->{tables}{suricata}, 0, 'a second run has nothing to delete' );
+is_deeply( $pruned->{vacuum}, \%all_done, 'and vacuums anyway' );
+
+load_rows();
+$pruned = $lilith->prune( days => 30, tables => ['suricata'] );
+is_deeply( $pruned->{vacuum}, { suricata => 'done' }, 'only the tables pruned are vacuumed' );
+cmp_ok( estimate('sagan'), '<=', 0, 'the others are left alone' );
+
+load_rows();
+$pruned = $lilith->prune( days => 30, vacuum => 0 );
+is_deeply( $pruned->{tables}, \%expected_removed, 'vacuum off still deletes' );
+is_deeply( $pruned->{vacuum}, {},                 'but reports no vacuum' );
+cmp_ok( estimate('suricata'), '<=', 0, 'and does none' );
+
+load_rows();
+$pruned = $lilith->prune( days => 30, vacuum => 1, dry_run => 1 );
+is_deeply( $pruned->{vacuum}, {}, 'a dry run never vacuums, even when asked to' );
+cmp_ok( estimate('suricata'), '<=', 0, 'and does none' );
+
+# The command: --vacuum or --no-vacuum, then prune_vacuum, then on. The config
+# goes through the real TOML parser, as that is what decides how a boolean looks.
+for my $case (
+	[ '',                     {},              1, 'on by default' ],
+	[ 'prune_vacuum = true',  {},              1, 'prune_vacuum true' ],
+	[ 'prune_vacuum = false', {},              0, 'prune_vacuum false' ],
+	[ 'prune_vacuum = false', { vacuum => 1 }, 1, '--vacuum wins over the config' ],
+	[ 'prune_vacuum = true',  { vacuum => 0 }, 0, '--no-vacuum wins over the config' ],
+	)
+{
+	my ( $toml, $options, $expected, $name ) = @{$case};
+	%cfg = %{ TOML::Tiny::from_toml($toml) };
+	( $out, $err ) = run_cmd( %{$options} );
+	is( $err, '', $name . ' does not die' );
+	is_deeply( JSON->new->decode($out)->{vacuum}, ( $expected ? \%all_done : {} ), $name );
+} ## end for my $case ( [ '', {}, 1, 'on by default'...])
+
+load_rows();
+%cfg = %{ TOML::Tiny::from_toml('prune_vacuum = "false"') };
+( $out, $err ) = run_cmd();
+like( $err, qr/^prune_vacuum must be true or false, not "false"/, 'a prune_vacuum that is not a boolean is refused' );
+is( counts()->{suricata}, 4, 'before anything is deleted' );
+%cfg = ();
+
+# The switch as really parsed off the command line.
+for my $case ( [ [], undef ], [ ['--vacuum'], 1 ], [ ['--no-vacuum'], 0 ] ) {
+	my ( $arguments, $expected ) = @{$case};
+	my ( $command,   $parsed )   = Lilith::CLI::Command::Prune->prepare( Lilith::CLI->new, @{$arguments} );
+	is( $parsed->{vacuum}, $expected, 'parsing "' . join( ' ', @{$arguments} ) . '"' );
+}
+
+( $out, $err ) = run_cmd( output => 'table' );
+like( $out, qr/Vacuum/, 'the table has a vacuum column' );
+like( $out, qr/done/,   'saying it was done' );
+( $out, $err ) = run_cmd( output => 'table', vacuum => 0 );
+unlike( $out, qr/vacuum/i, 'and has none with vacuuming off' );
+
+# A vacuum that fails. This lock lets deletes through but not a vacuum.
+load_rows();
+$lilith->_escalation_dbh->do(q{set lock_timeout = '200ms'});
+$dbh->begin_work;
+$dbh->do('lock table suricata_alerts in share update exclusive mode');
+( $out, $err ) = run_cmd();
+$dbh->rollback;
+$lilith->_escalation_dbh->do('reset lock_timeout');
+like( $err, qr/^vacuuming suricata failed: .*lock timeout/, 'a failed vacuum dies' );
+$json = JSON->new->decode($out);
+is_deeply( $json->{tables}, \%expected_removed,                  'after reporting what was deleted' );
+is_deeply( $json->{vacuum}, { %all_done, suricata => 'failed' }, 'and the other tables are still vacuumed' );
+like( $json->{vacuum_errors}{suricata}, qr/lock timeout/, 'the report has the error too' );
+is( counts()->{suricata}, 2, 'the deletes stand' );
+
+# A role that may delete but not vacuum.
+$dbh->do('create role pruner login');
+$dbh->do('grant select, delete on all tables in schema public to pruner');
+{
+	my $owner_lilith = $lilith;
+	$lilith = Lilith->new( dsn => $pg->dsn, user => 'pruner', pass => '' );
+
+	load_rows();
+	( $out, $err ) = run_cmd( output => 'table' );
+	is( $err, '', 'not being allowed to vacuum does not die' );
+	like( $out, qr/skipped/,                                                   'the tables are marked skipped' );
+	like( $out, qr/^skipped: the database user may not vacuum those tables$/m, 'and it says why' );
+	is( counts()->{suricata}, 2, 'the deletes went through' );
+	cmp_ok( estimate('suricata'), '<=', 0, 'and nothing was vacuumed' );
+
+	$dbh->do('alter table suricata_alerts owner to pruner');
+	is_deeply(
+		$lilith->prune( days => 30, tables => [ 'suricata', 'sagan' ] )->{vacuum},
+		{ suricata => 'done', sagan => 'skipped' },
+		'a table the role owns is vacuumed'
+	);
+
+	$dbh->do('alter database lilith owner to pruner');
+	is( $lilith->prune( days => 30, tables => ['sagan'] )->{vacuum}{sagan},
+		'done', 'as is any table when it owns the database' );
+	is( estimate('sagan') + 0, 2, 'for real' );
+
+	$lilith = $owner_lilith;
+}
 
 done_testing();

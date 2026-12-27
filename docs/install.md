@@ -342,7 +342,8 @@ install -m 0644 rc/lilith-prune.cron /etc/cron.d/lilith-prune
 install -m 0644 rc/lilith-prune.cron /usr/local/etc/cron.d/lilith-prune
 ```
 
-All three run at 03:17 and keep `prune_days` from the config, 30 if unset.
+All three run at 03:17 and keep `prune_days` from the config, 30 if unset. The
+tables are vacuumed afterwards unless `prune_vacuum` is `false`.
 On a database that has been filling for a while, do the first run by hand,
 since it has everything older than the cutoff to delete at once:
 

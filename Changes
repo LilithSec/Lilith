@@ -130,8 +130,10 @@ Revision history for Lilith
 		   the shared source of truth for each table's column order.
 		 - replace TOML with TOML::Tiny
 		 - Add prune(), lilith prune, and the prune_days setting for
-		   deleting alerts older than N days, default 30. rc/ has a
-		   daily cron.d entry and systemd timer for it.
+		   deleting alerts older than N days, default 30. The tables
+		   are then vacuumed unless prune_vacuum or --no-vacuum says
+		   otherwise. rc/ has a daily cron.d entry and systemd timer
+		   for it.
 		 - Add db_size() and lilith db_size, showing the rows and size
 		   on disk of each table.
 

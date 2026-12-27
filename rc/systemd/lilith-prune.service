@@ -10,7 +10,8 @@
 #   systemctl enable --now lilith-prune.timer
 #
 # Each run deletes alerts older than prune_days from the config, 30 if
-# unset. Add `-d <days>` to ExecStart to override it here. The first run on
+# unset, then vacuums the tables unless prune_vacuum is false. Add `-d <days>`
+# or `--no-vacuum` to ExecStart to override those here. The first run on
 # tables that have never been pruned can take a while; do it by hand with
 # `lilith prune` before enabling the timer.
 
