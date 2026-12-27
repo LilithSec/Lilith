@@ -323,6 +323,34 @@ lilith cvedb_cache -s 0 --limit 200
 
 Repeat until it reports nothing left to reach, then install the timer.
 
+### The prune timer
+
+Nothing deletes old alerts unless `lilith prune` is run. Once a day is
+plenty; see [usage](usage.md#prune).
+
+```shell
+# systemd
+cp rc/systemd/lilith-prune.service rc/systemd/lilith-prune.timer \
+    /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now lilith-prune.timer
+
+# cron
+install -m 0644 rc/lilith-prune.cron /etc/cron.d/lilith-prune
+
+# FreeBSD
+install -m 0644 rc/lilith-prune.cron /usr/local/etc/cron.d/lilith-prune
+```
+
+All three run at 03:17 and keep `prune_days` from the config, 30 if unset.
+On a database that has been filling for a while, do the first run by hand,
+since it has everything older than the cutoff to delete at once:
+
+```shell
+lilith prune --dry-run
+lilith prune
+```
+
 ## Sensor boxes: Lilu
 
 A box that only feeds the annals does not need Lilith at all —

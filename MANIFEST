@@ -37,6 +37,7 @@ lib/Lilith/CLI/Command/Event.pm
 lib/Lilith/CLI/Command/Extend.pm
 lib/Lilith/CLI/Command/GetShortClassSnmpList.pm
 lib/Lilith/CLI/Command/Migrate.pm
+lib/Lilith/CLI/Command/Prune.pm
 lib/Lilith/CLI/Command/ReceiverKeyCreate.pm
 lib/Lilith/CLI/Command/ReceiverKeyDelete.pm
 lib/Lilith/CLI/Command/ReceiverKeyGet.pm
@@ -88,6 +89,7 @@ t/lilith-eve-instances.t
 t/lilith-migrate-cli.t
 t/lilith-new.t
 t/lilith-parse-eve.t
+t/lilith-prune.t
 t/lilith-receiver.t
 t/lilith-search-bucket.t
 t/lilith-search-class.t
@@ -161,11 +163,14 @@ rc/systemd/lilith-shodan-cache.service
 rc/systemd/lilith-shodan-cache.timer
 rc/systemd/lilith-cvedb-cache.service
 rc/systemd/lilith-cvedb-cache.timer
+rc/systemd/lilith-prune.service
+rc/systemd/lilith-prune.timer
 rc/systemd/mojo_lilith.service
 rc/systemd/mojo_lilith_receiver.service
 rc/lilith-auto-escalate.cron
 rc/lilith-shodan-cache.cron
 rc/lilith-cvedb-cache.cron
+rc/lilith-prune.cron
 share/migrations/PostgreSQL/deploy/2/001-auto.sql
 share/migrations/PostgreSQL/deploy/3/001-auto.sql
 share/migrations/PostgreSQL/deploy/4/001-auto.sql

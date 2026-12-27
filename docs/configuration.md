@@ -77,6 +77,14 @@ on the chips and on the results tables' CVE badges alike.
 |-------------------|--------------------------------------------------|
 | `cvedb_cache_ttl` | Seconds before a cached CVEDB answer is due a refresh. Default `604800` (7 days). Unlike `shodan_cache_ttl` this never gates a read — CVE detail only firms up, so a stale row is served until its replacement lands, and the TTL only decides what a `cvedb_cache` run refetches. `0` is refused by the command, since it would mean refetching everything every run. |
 
+### Pruning
+
+How long alerts are kept by `lilith prune`. See [usage](usage.md#prune).
+
+| key          | description                                                 |
+|--------------|--------------------------------------------------------------|
+| `prune_days` | Days of alerts to keep. Default `30`. `lilith prune -d` overrides it. `0` and anything that is not a whole number are refused, so a typo never deletes everything. |
+
 ### The web frontend
 
 All optional; all default off / unset. Read [security](security.md)
@@ -274,6 +282,9 @@ pass="WhateverYouSetAsApassword"
 
 # keep the spammy stuff out of the extend
 class_ignore=["Generic Protocol Command Decode"]
+
+# keep 90 days of alerts rather than 30
+prune_days = 90
 
 # lock the web UI down to requests coming from our own pages
 allowed_referers=["https://lilith.example.net/"]

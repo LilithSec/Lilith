@@ -315,6 +315,39 @@ do that by hand, in bounded chunks, before putting it on a timer. Ready made
 systemd units and a cron.d entry ship under `rc/`; see
 [install](install.md#the-cvedb-cache-timer).
 
+### prune
+
+Delete alerts older than a number of days. Nothing else removes them, so
+without this the alert tables grow forever.
+
+```shell
+# what a run would delete, without deleting it
+lilith prune --dry-run
+
+# keep the last 30 days, or prune_days from the config
+lilith prune
+
+# keep a year of suricata and sagan alerts
+lilith prune -d 365 -t suricata -t sagan
+```
+
+| option      | what                                                          |
+|-------------|----------------------------------------------------------------|
+| `-d`        | Days of alerts to keep. Defaults to `prune_days` from the config, else `30`. |
+| `-t`        | Table to prune: `suricata`, `sagan`, `cape`, or `baphomet`. May be repeated. Default all. |
+| `--dry-run` | Count what would be deleted without deleting it.              |
+
+Each table goes by the time it is searched on: `stop` for cape, `timestamp`
+for the rest. A cape row with no `stop`, from an analysis that never
+finished, goes by its `start`. Rows with no time at all are kept. Escalation
+history is never pruned, so the record of what was sent where stays after
+the alert is gone.
+
+Rows are deleted 10000 at a time, so the first run on tables that have been
+growing for a long time is slow but does not lock them for its whole length.
+Run that one by hand before putting it on a timer. Ready made systemd units
+and a cron.d entry ship under `rc/`; see [install](install.md#the-prune-timer).
+
 ### And the rest
 
 | command                     | what                                              |

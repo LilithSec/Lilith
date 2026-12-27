@@ -5125,6 +5125,101 @@ sub cvedb_cache_stale {
 	return [ @missing, @stale ];
 } ## end sub cvedb_cache_stale
 
+=head2 prune
+
+Deletes alerts older than a number of days from the alert tables. Backs
+C<lilith prune>.
+
+Each table goes by its usual time column (C<stop> for cape, C<timestamp> for
+the rest). A cape row with no C<stop>, from an analysis that never finished,
+goes by its C<start> instead. Rows with no time at all are kept, since
+nothing says how old they are. The escalations table is left alone, so the
+history of what was escalated outlives the alerts themselves.
+
+The cutoff is worked out once at the start, so every table and batch uses the
+same one. Rows are deleted C<batch_size> at a time, each batch its own
+statement, so a first run on a large table does not hold one long
+transaction.
+
+Takes:
+
+- C<days> :: how many days of alerts to keep. A positive integer; required.
+- C<tables> :: array ref of table types to prune. Defaults to all of them:
+  suricata, sagan, cape, baphomet.
+- C<dry_run> :: when true, count what would be deleted and delete nothing.
+- C<batch_size> :: rows per delete statement. Default 10000.
+
+Returns a hash ref with C<cutoff>, the cutoff timestamp as PostgreSQL printed
+it, and C<tables>, a hash ref of table type to the number of rows deleted (or
+that would be, on a dry run). Dies on a C<days> that is not a positive
+integer, an unknown table type, or if the database cannot be reached.
+
+    my $pruned = $lilith->prune( days => 30 );
+    # { cutoff => '2026-11-14 03:17:00.123+00',
+    #   tables => { suricata => 81234, sagan => 0, cape => 2, baphomet => 310 } }
+
+=cut
+
+sub prune {
+	my ( $self, %opts ) = @_;
+
+	my $days = defined $opts{days} ? $opts{days} : '';
+	die( '"' . $days . '" for days is not a positive integer' ) if $days !~ /^[0-9]+$/ || $days == 0;
+
+	my $batch_size = defined $opts{batch_size} ? $opts{batch_size} : 10000;
+	die( '"' . $batch_size . '" for batch_size is not a positive integer' )
+		if $batch_size !~ /^[0-9]+$/ || $batch_size == 0;
+
+	my @tables = ref $opts{tables} eq 'ARRAY' && @{ $opts{tables} } ? @{ $opts{tables} } : keys %KNOWN_TABLE_TYPES;
+	for my $table (@tables) {
+		die( '"' . $table . '" is not a known table type; valid: suricata, sagan, cape, baphomet' )
+			unless $KNOWN_TABLE_TYPES{$table};
+	}
+
+	my $dbh = $self->_escalation_dbh;
+
+	my ($cutoff) = $dbh->selectrow_array( q{select now() - (? || ' days')::interval;}, undef, $days );
+
+	my %removed;
+	for my $table ( sort @tables ) {
+		my $time_column = $self->_time_column($table);
+		my $older       = $time_column . ' < ?::timestamptz';
+		my @bind        = ($cutoff);
+		if ( $table eq 'cape' ) {
+			$older = '( stop < ?::timestamptz or ( stop is null and start < ?::timestamptz ) )';
+			@bind  = ( $cutoff, $cutoff );
+		}
+
+		if ( $opts{dry_run} ) {
+			( $removed{$table} )
+				= $dbh->selectrow_array( 'select count(*) from ' . $table . '_alerts where ' . $older . ';',
+					undef, @bind );
+			$removed{$table} += 0;
+			next;
+		}
+
+		# Each batch is its own statement under AutoCommit, so locks are held
+		# and dead rows built up one batch at a time. A short batch means the
+		# table has nothing older left.
+		my $sth
+			= $dbh->prepare( 'delete from '
+				. $table
+				. '_alerts where id in ( select id from '
+				. $table
+				. '_alerts where '
+				. $older
+				. ' limit ? );' );
+		$removed{$table} = 0;
+		while (1) {
+			my $deleted = $sth->execute( @bind, $batch_size ) + 0;
+			$removed{$table} += $deleted;
+			last if $deleted < $batch_size;
+		}
+	} ## end for my $table ( sort @tables )
+
+	return { cutoff => $cutoff, tables => \%removed };
+} ## end sub prune
+
 =head1 AUTHOR
 
 Zane C. Bowers-Hadley, C<< <vvelox at vvelox.net> >>

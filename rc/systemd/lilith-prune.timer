@@ -1,0 +1,20 @@
+# systemd timer for pruning old alerts.
+#
+# Fires lilith-prune.service once a day. Missing a day is harmless; the next
+# run deletes whatever has aged out since.
+#
+# Enable with:
+#   systemctl enable --now lilith-prune.timer
+
+[Unit]
+Description=Prune old Lilith alerts daily
+Documentation=man:lilith
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+RandomizedDelaySec=10min
+# after downtime run once when back, rather than waiting for the next day
+Persistent=true
+
+[Install]
+WantedBy=timers.target

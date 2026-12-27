@@ -1,0 +1,14 @@
+# cron.d entry for pruning old alerts, for systems not using systemd. Install
+# as its own file rather than appended to a shared crontab:
+# /etc/cron.d/lilith-prune, or /usr/local/etc/cron.d/lilith-prune on FreeBSD.
+# The sixth field is the user to run as.
+#
+# Runs daily at 03:17 and deletes alerts older than prune_days from the
+# config, 30 if unset. Add `-d <days>` to override it here, or
+# `--config /path/to/lilith.toml` (before the subcommand) for a non default
+# config file.
+#
+# The first run on tables that have never been pruned can take a while; do
+# it by hand with `lilith prune` before installing this.
+
+17 3 * * * lilith /usr/local/bin/lilith prune

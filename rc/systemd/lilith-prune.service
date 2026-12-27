@@ -1,0 +1,31 @@
+# systemd service for pruning old alerts.
+#
+# This is a oneshot run driven by lilith-prune.timer; it is not a long
+# running daemon. Install both files into /etc/systemd/system/ and enable the
+# timer (not the service):
+#
+#   cp rc/systemd/lilith-prune.service rc/systemd/lilith-prune.timer \
+#       /etc/systemd/system/
+#   systemctl daemon-reload
+#   systemctl enable --now lilith-prune.timer
+#
+# Each run deletes alerts older than prune_days from the config, 30 if
+# unset. Add `-d <days>` to ExecStart to override it here. The first run on
+# tables that have never been pruned can take a while; do it by hand with
+# `lilith prune` before enabling the timer.
+
+[Unit]
+Description=Lilith alert pruning
+Documentation=man:lilith
+After=postgresql.service
+
+[Service]
+Type=oneshot
+# run as the same low privilege user that holds Lilith's database
+# credentials; this only touches the database
+User=lilith
+Group=lilith
+Nice=10
+ExecStart=/usr/local/bin/lilith prune
+# to use a non default config file, comment the line above and use:
+#ExecStart=/usr/local/bin/lilith --config /usr/local/etc/lilith.toml prune
