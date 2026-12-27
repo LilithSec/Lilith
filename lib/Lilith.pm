@@ -11,11 +11,10 @@ use DBI                  ();
 use Digest::SHA          qw(sha256_base64);
 use Socket               qw( AF_INET AF_INET6 inet_pton );
 use POSIX                qw( strftime );
-use Time::Piece::Guess   ();
 use Lilith::Schema       ();
 use Lilith::Escalate     ();
 use Lilith::AutoEscalate ();
-use Lilith::DBUtil       qw( decode_json_text local_networks_frag );
+use Lilith::DBUtil       qw( decode_json_text local_networks_frag parse_db_timestamp );
 use Log::Drek 'log_drek', { ident => 'lilith' };
 
 =head1 NAME
@@ -1844,11 +1843,12 @@ naming a column the table lacks):
 
 =cut
 
-# Validate and normalize a search start/end time to a canonical
-# 'YYYY-MM-DD HH:MM:SS' string (a server-local wall clock, bound as a value and
-# cast by the DB in its session timezone). Accepts anything Time::Piece::Guess
-# parses -- including a datetime-local 'YYYY-MM-DDTHH:MM' value. Dies on garbage.
-# Plain function, not a method.
+# Validate and normalize a search start/end time to a string to bind as a value
+# and have the DB cast. One with no offset is a wall clock time in the timezone
+# of the DB session. One that says exactly when it is -- it has an offset, is
+# seconds since the epoch, or is relative to now -- is given in UTC instead.
+# Accepts anything Time::Piece::Guess parses -- including a datetime-local
+# 'YYYY-MM-DDTHH:MM' value. Dies on garbage. Plain function, not a method.
 #
 # Args:
 #
@@ -1856,19 +1856,33 @@ naming a column the table lacks):
 #     'start' or 'end'.
 #   - $str :: the time as the user wrote it. Anything Time::Piece::Guess
 #     handles, e.g. '2026-08-05 13:00:00', '2026-08-05T13:00' from a
-#     datetime-local input, or '2026-08-05'.
+#     datetime-local input, '2026-08-05 13:00:00-05:00', or 'now-1h'.
 #
-# Returns: the time as a 'YYYY-MM-DD HH:MM:SS' string. Dies with '"$str" for
-# $label is not a parseable time' when it cannot be read.
+# Returns: the time as a 'YYYY-MM-DD HH:MM:SS' string, with '+00' on the end when
+# it is in UTC. Dies with '"$str" for $label is not a parseable time' when it
+# cannot be read.
 #
 #     _parse_search_time( 'start', '2026-08-05T13:00' );
 #     # '2026-08-05 13:00:00'
+#
+#     _parse_search_time( 'start', '2026-08-05 13:00:00-05:00' );
+#     # '2026-08-05 18:00:00+00'
 sub _parse_search_time {
 	my ( $label, $str ) = @_;
-	my $t = eval { Time::Piece::Guess->guess_to_object( $str, 1 ) };
+
+	# a space ahead of the offset has it ignored
+	( my $time = $str ) =~ s/\s+(?=[+-][0-9]{2}(?::?[0-9]{2})?$)//;
+
+	my $t = parse_db_timestamp($time);
 	die( '"' . $str . '" for ' . $label . " is not a parseable time\n" ) unless defined $t;
+
+	my $has_offset = $time =~ /:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}(?::?[0-9]{2})?)$/;
+	if ( $has_offset || $time =~ /^[0-9.]+$/ || $time =~ /^now/ ) {
+		return strftime( '%Y-%m-%d %H:%M:%S+00', gmtime( $t->epoch ) );
+	}
+
 	return $t->strftime('%Y-%m-%d %H:%M:%S');
-}
+} ## end sub _parse_search_time
 
 # Build the WHERE clauses for a text column filter, which may have been given
 # one value or several. Several values read as "any of these, none of those":
@@ -2119,8 +2133,9 @@ sub search {
 
 	# Time window on the type's time column. An explicit start and/or end (any
 	# Time::Piece::Guess-parseable time, e.g. a datetime-local value) gives a
-	# bounded range, bound as values and read in the DB session's timezone
-	# (server-local); with neither, fall back to the now-relative go_back_minutes.
+	# bounded range, bound as values and, with no offset, read in the DB session's
+	# timezone (server-local); with neither, fall back to the now-relative
+	# go_back_minutes.
 	my %time_cond;
 	if ( defined( $opts{start} ) && $opts{start} ne '' ) {
 		$time_cond{'>='} = _parse_search_time( 'start', $opts{start} );

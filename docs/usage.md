@@ -67,8 +67,8 @@ General options:
 | `-t <table>`      | Table to search. Default `suricata`.                    |
 | `-m <minutes>`    | How far back to go. Default `1440`.                     |
 | `--output <fmt>`  | `table` or `json`. Default `table`.                     |
-| `--order <clm>`   | Column to sort by. Default `timestamp` (`stop` for cape). |
-| `--orderdir <dir>`| `ASC` or `DSC`. Default `ASC`.                          |
+| `--order <clm>`   | Column to sort by. Default `timestamp` (`id` for cape). |
+| `--orderdir <dir>`| `ASC` or `DESC`. Default `ASC`.                         |
 | `--limit <int>` / `--offset <int>` | Paging.                                |
 | `--bucket`        | Baphomet only: compress rows sharing an instance, signature, and subjects to the newest of them, with a `count` column of how many each stands for. |
 

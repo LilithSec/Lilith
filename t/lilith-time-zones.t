@@ -5,12 +5,14 @@ use warnings;
 use Test::More;
 use lib 't/lib';
 
+use Lilith                 ();
 use Lilith::DBUtil         qw( parse_db_timestamp );
 use Lilith::Schema         ();
 use DBIx::Class::Migration ();
 use File::Temp             qw( tempdir );
 use Mojo::File             qw( path );
 use Mojo::URL              ();
+use POSIX                  ();
 use Test::Mojo             ();
 
 # Timestamps as PostgreSQL gives them in different time zones, and what is made
@@ -56,6 +58,33 @@ subtest 'parse_db_timestamp' => sub {
 	is( parse_db_timestamp('nope'), undef, 'not a timestamp' );
 }; ## end 'parse_db_timestamp' => sub
 
+# Every form of a start or end time that PostgreSQL takes as well has to come to
+# what PostgreSQL makes of it.
+subtest 'the start and end of a search' => sub {
+	for my $zone ( sort keys %offset_of ) {
+		$dbh->do( 'set timezone to ' . $dbh->quote($zone) . ';' );
+		my $epoch_of = sub {
+			return ( $dbh->selectrow_array( 'select extract( epoch from ?::timestamptz )::bigint;', undef, $_[0] ) )[0];
+		};
+		for my $clock ( '2026-01-02 03:04', '2026-01-02T03:04:05', '2026-01-02 03:04:05', '2026-07-02 03:04:05.123' ) {
+			for my $offset ( '', qw( Z +00 +0000 -06 -0600 -06:00 +05:30 +0530 -03:30 ), ' +00', ' -06:00', ' +0530' ) {
+				my $time = $clock . $offset;
+				( my $whole_seconds = $time ) =~ s/\.[0-9]+//;
+				is( $epoch_of->( Lilith::_parse_search_time( 'start', $time ) ),
+					$epoch_of->($whole_seconds), $time . ' in ' . $zone );
+			}
+		}
+		is( $epoch_of->( Lilith::_parse_search_time( 'start', '1767323045' ) ), 1767323045, 'seconds since the epoch in ' . $zone );
+		for my $box_zone ( 'UTC', 'Asia/Kolkata' ) {
+			local $ENV{TZ} = $box_zone;
+			POSIX::tzset();
+			my $off_by = abs( $epoch_of->( Lilith::_parse_search_time( 'start', 'now-1h' ) ) - ( time - 3600 ) );
+			cmp_ok( $off_by, '<=', 2, 'now-1h from ' . $box_zone . ' in ' . $zone );
+		}
+		POSIX::tzset();
+	}
+};
+
 $dbh->do( q{insert into suricata_alerts}
 		. q{ ( instance, host, timestamp, flow_start, event_id, src_ip, dest_ip, raw ) values}
 		. q{ ( 'foo-pie', 'sensor1', '2026-01-02 03:04:05+00', '2026-01-02 03:00:00+00', 'e', '192.0.2.1', '192.0.2.2', '{}' );}
@@ -96,6 +125,12 @@ for my $zone ( sort keys %offset_of ) {
 		my $around = $link ? Mojo::URL->new( $link->{href} )->query->param('around') : undef;
 		is( $around && $dbh->selectrow_array( 'select extract( epoch from ?::timestamptz )::bigint;', undef, $around ),
 			$timestamp, 'the links to the logs are for the time of it' );
+
+		# a search for the minute it was in, given in a zone of neither
+		my $lilith = Lilith->new( dsn => $pg->dsn, user => $pg->user, pass => $pg->pass );
+		my $found  = sub { return scalar( @{ $lilith->search( table => 'suricata', start => $_[0], end => $_[1] ) } ); };
+		is( $found->( '2026-01-02 08:04:00+05:00', '2026-01-02 08:05:00+05:00' ), 1, 'found by a search for when it was' );
+		is( $found->( '2026-01-02 03:04:00+05:00', '2026-01-02 03:05:00+05:00' ), 0, 'and not by one for another time' );
 
 		local $ENV{PATH} = $dir . ':' . $ENV{PATH};
 		unlink( $dir . '/asked' );
