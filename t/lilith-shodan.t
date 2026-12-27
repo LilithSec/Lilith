@@ -29,19 +29,24 @@ use_ok('Lilith::Shodan') or BAIL_OUT('Lilith::Shodan failed to load');
 	for my $ip (
 		qw( 10.0.0.5 172.16.4.1 172.31.255.254 192.168.1.1 127.0.0.1 169.254.10.1
 		100.64.0.1 0.0.0.0 224.0.0.1 255.255.255.255 198.51.100.7 203.0.113.9
-		192.0.2.10 198.18.0.1 ::1 :: fe80::1 fd00::1 2001:db8::1 ff02::1 )
+		192.0.2.10 198.18.0.1 ::1 :: fe80::1 fd00::1 2001:db8::1 ff02::1
+		fe80::1%em0 febf::1 fc00::1 FD00::1 0:0:0:0:0:0:0:1 2001:0db8:0:0:0:0:0:1
+		::ffff:10.0.0.5 ::FFFF:10.0.0.5 ::ffff:a00:5 0:0:0:0:0:ffff:0a00:0005
+		::ffff:192.168.1.1 ::ffff:127.0.0.1 ::10.0.0.5 )
 		)
 	{
 		is( Lilith::Shodan::is_private_ip($ip), 1, "$ip is treated as private/reserved" );
 	}
 
-	for my $ip (qw( 8.8.8.8 1.1.1.1 172.15.0.1 172.32.0.1 100.128.0.1 2606:4700:4700::1111 )) {
+	for my $ip (qw( 8.8.8.8 1.1.1.1 172.15.0.1 172.32.0.1 100.128.0.1 2606:4700:4700::1111
+		::ffff:8.8.8.8 ::ffff:808:808 fec0::1 fbff::1 2001:db9::1 2001:4860:4860::8888 )) {
 		is( Lilith::Shodan::is_private_ip($ip), 0, "$ip is treated as public" );
 	}
 
 	# Anything unparseable counts as private, so a lookup is never made for an
 	# address that was not understood.
 	is( Lilith::Shodan::is_private_ip('....'), 1, 'an unparseable address counts as private' );
+	is( Lilith::Shodan::is_private_ip('::::'), 1, 'as does a v6 one' );
 	is( Lilith::Shodan::is_private_ip(undef),  1, 'undef counts as private' );
 
 	# A private address short circuits before any request is made.

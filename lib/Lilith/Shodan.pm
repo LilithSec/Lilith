@@ -3,6 +3,7 @@ package Lilith::Shodan;
 use strict;
 use warnings;
 use Mojo::UserAgent ();
+use Socket          qw( AF_INET6 inet_ntoa inet_pton );
 
 =head1 NAME
 
@@ -77,6 +78,7 @@ sub source {
 #
 #     is_private_ip('10.0.0.5')      # 1
 #     is_private_ip('fe80::1')       # 1
+#     is_private_ip('::ffff:10.0.0.5')    # 1 -- judged by the v4 address in it
 #     is_private_ip('198.51.100.7')  # 1 -- documentation range
 #     is_private_ip('8.8.8.8')       # 0
 sub is_private_ip {
@@ -104,11 +106,23 @@ sub is_private_ip {
 	if ( $ip =~ /:/ ) {
 		my $lower = lc $ip;
 		$lower =~ s/%.*\z//;                                                             # drop any scope id
-		return 1 if $lower eq '::' || $lower eq '::1';                                   # unspecified, loopback
-		return 1 if $lower =~ /^f[cd][0-9a-f]{2}:/;                                      # fc00::/7 unique local
-		return 1 if $lower =~ /^fe[89ab][0-9a-f]:/;                                      # fe80::/10 link local
-		return 1 if $lower =~ /^ff[0-9a-f]{2}:/;                                         # ff00::/8 multicast
-		return 1 if $lower =~ /^2001:0*db8:/;                                            # documentation
+
+		# judged by its value, as the same address can be written many ways
+		my $packed = inet_pton( AF_INET6, $lower );
+		return 1 unless defined($packed);
+
+		# ::ffff:0:0/96 is a v4 address written as a v6 one, and ::/96 the old way
+		# of doing so. The latter has :: and ::1 in it as well, which come out as
+		# 0.0.0.0 and 0.0.0.1, both private.
+		if ( $packed =~ /^\x00{10}(?:\xff\xff|\x00\x00)/ ) {
+			return is_private_ip( inet_ntoa( substr( $packed, 12 ) ) );
+		}
+
+		my ( $first, $second ) = unpack( 'n2', $packed );
+		return 1 if ( $first & 0xfe00 ) == 0xfc00;                                       # fc00::/7 unique local
+		return 1 if ( $first & 0xffc0 ) == 0xfe80;                                       # fe80::/10 link local
+		return 1 if ( $first & 0xff00 ) == 0xff00;                                       # ff00::/8 multicast
+		return 1 if $first == 0x2001 && $second == 0x0db8;                               # documentation
 		return 0;
 	} ## end if ( $ip =~ /:/ )
 
