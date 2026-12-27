@@ -146,8 +146,8 @@ sub rule_cves {
 #
 # Returns: two values, the decoded response and an error string. An id CVEDB
 # has nothing on is a 404 and comes back as an empty hash ref with no error,
-# since that is an answer rather than a failure. A response that could not be
-# decoded comes back the same way.
+# since that is an answer rather than a failure. A response that is not a JSON
+# object is a failure.
 #
 #     my ( $raw, $error ) = fetch('CVE-2021-44228');
 sub fetch {

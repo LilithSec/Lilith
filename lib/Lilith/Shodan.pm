@@ -222,9 +222,11 @@ sub _dn {
 #   - $error_label :: what to prefix an error with, naming the service --
 #     'internetdb' or 'cvedb'.
 #
-# Returns: two values, the decoded response and an error string. A 404 or an
-# undecodable body comes back as an empty hash ref with no error; a transport
-# or HTTP failure as undef with the labelled reason.
+# Returns: two values, the decoded response and an error string. A 404 comes
+# back as an empty hash ref with no error; a transport or HTTP failure as undef
+# with the labelled reason. So does anything that is not a JSON object, a 404
+# included: both endpoints send one either way, so it is from something else,
+# such as a proxy, and taking it for an answer would have it cached as one.
 #
 #     my ( $raw, $error ) = get_json( 'https://internetdb.shodan.io/' . $ip, 'internetdb' );
 sub get_json {
@@ -241,19 +243,20 @@ sub get_json {
 		return ( undef, $error_label . ': ' . $why );
 	}
 
-	my $raw;
+	my $not_found = 0;
 	if ( my $error = $transaction->error ) {
 		my $why = $error->{message} // 'request failed';
 		$why .= ' (' . $error->{code} . ')' if $error->{code};
 
 		# a 404 is the service saying it has nothing on the subject
 		return ( undef, $error_label . ': ' . $why ) unless ( $error->{code} // 0 ) == 404;
-		$raw = {};
-	} else {
-		$raw = eval { $transaction->res->json };
+		$not_found = 1;
 	}
 
-	return ( ref $raw eq 'HASH' ? $raw : {}, '' );
+	my $raw = eval { $transaction->res->json };
+	return ( undef, $error_label . ': the response was not a JSON object' ) if ref $raw ne 'HASH';
+
+	return ( $not_found ? {} : $raw, '' );
 } ## end sub get_json
 
 # Fold one Shodan 'vulns' value into a CVE => detail hash the caller owns.
@@ -638,8 +641,8 @@ sub gather {
 # Returns: two values, the decoded response and an error string. An address
 # Shodan has never crawled is a 404 on both tiers and comes back as an empty
 # hash ref with no error, since that is an answer rather than a failure. A
-# response that could not be decoded comes back the same way -- there is nothing
-# to show either way, and nothing is gained by telling them apart.
+# response that is not a JSON object is a failure, so that it is not cached as
+# Shodan having nothing.
 #
 #     my ( $raw, $error ) = fetch( '192.0.2.10', $key );
 sub fetch {
@@ -674,7 +677,9 @@ sub fetch {
 		return ( undef, $error ) if !defined $raw;
 	}
 
-	return ( ref $raw eq 'HASH' ? $raw : {}, '' );
+	return ( undef, 'the response was not a JSON object' ) if ref $raw ne 'HASH';
+
+	return ( $raw, '' );
 } ## end sub fetch
 
 # Ports that are a finding in themselves when they answer on the public

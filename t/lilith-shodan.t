@@ -419,4 +419,68 @@ use_ok('Lilith::Shodan') or BAIL_OUT('Lilith::Shodan failed to load');
 	is( $capped, 0, 'and counts nothing as skipped' );
 }
 
-done_testing();
+# ---------------------------------------------------------------------------
+# What counts as an answer, for the two keyless endpoints and the keyed API.
+# Anything else must be an error with no raw, as raw is what gets cached.
+# ---------------------------------------------------------------------------
+
+{
+	require Lilith::CVEDB;
+	require Mojo::Transaction::HTTP;
+
+	my ( $code, $body );
+	no warnings qw(redefine once);
+	local *Mojo::UserAgent::get = sub {
+		my $transaction = Mojo::Transaction::HTTP->new;
+		$transaction->res->code($code);
+		$transaction->res->body($body);
+
+		# as the real one does
+		$transaction->res->error( { message => $transaction->res->default_message, code => $code } ) if $code >= 400;
+		return $transaction;
+	};
+	use warnings qw(redefine once);
+
+	my $page = '<html><body>Sorry, back soon</body></html>';
+	for my $case (
+		[ 'an answer',                   200, '{"ports":[22]}',                         1 ],
+		[ 'nothing known',               404, '{"detail":"No information available"}', 1 ],
+		[ 'a web page',                  200, $page,                                    0 ],
+		[ 'a web page as a 404',         404, $page,                                    0 ],
+		[ 'a redirect to a login',       302, '',                                       0 ],
+		[ 'an empty body',               200, '',                                       0 ],
+		[ 'JSON cut short',              200, '{"ports":[2',                            0 ],
+		[ 'JSON that is not an object', 200, '[]',                                     0 ],
+		[ 'a server error',              502, '{"detail":"oops"}',                      0 ],
+		)
+	{
+		( my $name, $code, $body, my $is_answer ) = @{$case};
+		for my $lookup (
+			[ 'internetdb', sub { return Lilith::Shodan::gather( '8.8.8.8', '', 'internetdb' ); } ],
+			[ 'cvedb',      sub { return Lilith::CVEDB::gather('CVE-2021-44228'); } ],
+			)
+		{
+			my ( $label, $gather ) = @{$lookup};
+			my ( undef, $error, $raw ) = $gather->();
+			if ($is_answer) {
+				is( $error,   '',     $label . ': ' . $name . ' is not an error' );
+				is( ref $raw, 'HASH', '... and can be cached' );
+				is( scalar( keys %{$raw} ), ( $code == 404 ? 0 : 1 ), '... as what it is' );
+			} else {
+				like( $error, qr/^$label: ./, $label . ': ' . $name . ' is an error' );
+				is( $raw, undef, '... with nothing to cache' );
+			}
+		} ## end for my $lookup ( [ 'internetdb', sub { return Lilith::Shodan::gather...}])
+	} ## end for my $case ( [ 'an answer', 200, '{"ports":[22]}'...])
+
+	SKIP: {
+		skip( 'WWW::Shodan::API not installed', 2 ) unless eval { require WWW::Shodan::API; 1 };
+		no warnings qw(redefine once);
+		local *WWW::Shodan::API::host_ip = sub { return []; };
+		my ( undef, $error, $raw ) = Lilith::Shodan::gather( '8.8.8.8', 'key', 'api' );
+		like( $error, qr/not a JSON object/, 'api: JSON that is not an object is an error' );
+		is( $raw, undef, '... with nothing to cache' );
+	}
+}
+
+done_testing;
