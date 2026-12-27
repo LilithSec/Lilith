@@ -1564,7 +1564,8 @@ sub get_short_class_snmp {
 
 =head2 get_short_class_snmp_list
 
-Gets a list of short SNMP class names.
+Gets a list of short SNMP class names, each the once. undefC and unknownC come
+first and the rest are sorted.
 
     my $snmp_classes=$lilith->get_short_class_snmp_list;
 
@@ -1577,12 +1578,10 @@ Gets a list of short SNMP class names.
 sub get_short_class_snmp_list {
 	my ($self) = @_;
 
-	my $snmp_classes = [ 'undefC', 'unknownC' ];
-	foreach my $item ( keys( %{ $self->{snmp_class_map} } ) ) {
-		push( @{$snmp_classes}, $self->{snmp_class_map}{$item} );
-	}
+	# several classes may share a short name
+	my %names = map { $_ => 1 } values( %{ $self->{snmp_class_map} } );
 
-	return $snmp_classes;
+	return [ 'undefC', 'unknownC', sort( keys(%names) ) ];
 } ## end sub get_short_class_snmp_list
 
 =head2 search

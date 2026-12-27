@@ -1,7 +1,6 @@
 # get_short_class_snmp_list -- print the shortened classification names, one
-# per line, in the order the extend emits their counts. This is what a LibreNMS
-# application definition is written against, so the two agree on which count is
-# which.
+# per line. These are the names the extend may have counts under, which it only
+# does for those there were alerts of.
 #
 #     lilith get_short_class_snmp_list
 package Lilith::CLI::Command::GetShortClassSnmpList;
@@ -16,9 +15,7 @@ sub abstract { 'print the shortened class names for use with SNMP' }
 
 # Print the shortened class names, one per line.
 #
-# The order matters and is not sorted here: it is the order the extend emits
-# its counts in, so a LibreNMS application definition written against this list
-# lines each count up with the right name.
+# The order is only for reading it by. The extend gives each count with its name.
 #
 # Args:
 #
