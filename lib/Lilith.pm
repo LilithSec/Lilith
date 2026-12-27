@@ -783,6 +783,11 @@ The column list and INSERT are built from C<%alert_columns> so callers (the
 local EVE tailer in L</run> and L<Lilith::Receiver>) cannot drift from the
 schema. Dies on DB failure.
 
+A value its column can not hold is made to fit rather than losing the alert.
+Text is cut to the size of the column, an integer out of range is stored as
+NULL, and NUL characters, which PostgreSQL can not store, are removed. Other
+than the NULs, C<raw> still has what was cut.
+
 =cut
 
 sub insert_alert {
@@ -801,6 +806,27 @@ sub insert_alert {
 		:                       'baphomet_alerts';
 	my @cols = @{ $alert_columns{$type} };
 
+	my $source = Lilith::Schema->source( ucfirst($type) . 'Alert' );
+	my @values;
+	foreach my $column (@cols) {
+		my $value       = $row->{$column};
+		my $column_info = $source->column_info($column);
+		my $data_type   = $column_info->{data_type};
+		if ( defined($value) && $data_type eq 'jsonb' ) {
+
+			# Matching escaped backslashes as well, and putting them back, is what
+			# keeps the \\u0000 of a literal backslash and "u0000" from being taken
+			# for a NUL.
+			$value =~ s/(\\\\)|\\u0000/defined($1) ? $1 : ''/ge;
+		} elsif ( defined($value) && $data_type eq 'varchar' ) {
+			$value =~ s/\x00//g;
+			$value = substr( $value, 0, $column_info->{size} );
+		} elsif ( defined($value) && $data_type eq 'integer' && $value =~ /^-?[0-9]+$/ && abs($value) > 2147483647 ) {
+			$value = undef;
+		}
+		push( @values, $value );
+	} ## end foreach my $column (@cols)
+
 	# this handle has RaiseError set, so a failed connect or INSERT actually
 	# dies; both run() and the receiver depend on this sub dying rather than
 	# quietly returning undef
@@ -813,7 +839,7 @@ sub insert_alert {
 		. join( ', ', ('?') x scalar(@cols) )
 		. ' ) returning id;';
 	my $sth = $dbh->prepare($sql);
-	$sth->execute( map { $row->{$_} } @cols );
+	$sth->execute(@values);
 	my ($id) = $sth->fetchrow_array;
 
 	return $id;
@@ -1267,30 +1293,56 @@ sub run {
 						return;
 					}
 
-					my $stored = 0;
+					my $row;
 					eval {
-						my $row = $self->parse_eve(
+						$row = $self->parse_eve(
 							type     => $_[HEAP]{type},
 							json     => $json,
 							instance => $_[HEAP]{instance},
 							host     => $_[HEAP]{host},
 							raw      => $_[ARG0],
 						);
-						if ( defined($row) ) {
-							$self->insert_alert( type => $_[HEAP]{type}, row => $row );
-							$stored = 1;
-						}
 					};
 					if ($@) {
-						my $message = 'SQL INSERT issue... ' . $@;
+						my $message = 'Failed to parse a alert... ' . $@;
 						warn($message);
 						log_drek( 'err', $message );
 					}
-
-					if ($stored) {
-						$_[KERNEL]->call( $_[SESSION], "save_positions" );
+					if ( !defined($row) ) {
+						return;
 					}
 
+					# With the database unreachable, this waits here for it to come
+					# back. Nothing more is read till then, so what is logged in the
+					# meantime is still in the EVE files. An alert that fails twice with
+					# the database reachable is one it will not take, so is given up on.
+					my $waiting  = 0;
+					my $failures = 0;
+					while ( !eval { $self->insert_alert( type => $_[HEAP]{type}, row => $row ); 1; } ) {
+						my $message = 'SQL INSERT issue... ' . $@;
+						if ( eval { $self->_escalation_dbh; 1; } ) {
+							$failures++;
+							if ( $failures < 2 ) {
+								next;
+							}
+							warn($message);
+							log_drek( 'err', $message );
+							return;
+						}
+						$failures = 0;
+						if ( !$waiting ) {
+							$waiting = 1;
+							$message = $message . ' ...database unreachable; waiting for it';
+							warn($message);
+							log_drek( 'err', $message );
+						}
+						sleep(5);
+					} ## end while ( !eval { $self->insert_alert( type => ...)})
+					if ($waiting) {
+						log_drek( 'info', 'database reachable again; carrying on' );
+					}
+
+					$_[KERNEL]->call( $_[SESSION], "save_positions" );
 				},
 			},
 			heap => {

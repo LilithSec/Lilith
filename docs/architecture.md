@@ -51,9 +51,11 @@ How far each EVE file has been read is saved to `positions_file` after every
 alert stored, and a restart carries on from there. With nothing saved for a
 file, it starts at the end of it. A few things to know:
 
-- Lines read since the last alert stored are read again after a restart,
-  so an alert that failed to insert gets another try if nothing after it
-  was stored. While the daemon keeps running it is not retried.
+- If the database becomes unreachable, the daemon waits for it and then
+  carries on from the same alert. Nothing is read while it waits, so an EVE
+  file rotated more than once in that time loses what was in between.
+- An alert the database refuses for any other reason is logged and skipped.
+- Lines read since the last alert stored are read again after a restart.
 - If it is killed between storing an alert and saving, that one alert is
   stored twice.
 - What was written to a file while the daemon was down is missed if the file
@@ -63,7 +65,9 @@ For every alert an `event_id` is computed as the SHA256 (base64) of
 instance + host + timestamp + flow id + interface, giving a stable handle
 for the event independent of its row ID. The interesting fields are pulled
 into real columns and the entire EVE record is stored alongside them in the
-`raw` jsonb column, so nothing is lost to the flattening.
+`raw` jsonb column, so nothing is lost to the flattening. A value too large
+for its column is cut to fit, or left NULL for a number, and is still whole in
+`raw`.
 
 With `--daemonize` it forks into the background via
 `Net::Server::Daemonize`, optionally dropping to `--user` / `--group`. It

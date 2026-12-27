@@ -55,7 +55,16 @@ sub start_run {
 		if ( -e $db_down ) {
 			die( 'database is down' . "\n" );
 		}
+		if ( $opts{row}{sid} == 666 ) {
+			die( 'refused' . "\n" );
+		}
 		append_file( $stored_file, $opts{row}{sid} . "\n" );
+		return 1;
+	};
+	local *Lilith::_escalation_dbh = sub {
+		if ( -e $db_down ) {
+			die( 'database is down' . "\n" );
+		}
 		return 1;
 	};
 	eval {
@@ -169,6 +178,29 @@ subtest 'failed insert' => sub {
 	wait_for_stored( '1', 'stored by the next run' );
 	stop_run('TERM');
 }; ## end 'failed insert' => sub
+
+subtest 'database gone for a while' => sub {
+	first_run();
+	write_file( $db_down, '' );
+	add_to_eve( 1, 2 );
+	ok( wait_for( sub { return logged() =~ /waiting for it/; } ), 'waiting logged' );
+	add_to_eve(3);
+	unlink($db_down);
+	wait_for_stored( '1 2 3', 'all stored by the same run once it is back' );
+	ok( wait_for( sub { return logged() =~ /reachable again/; } ), 'its return logged' );
+	my @waits = logged() =~ /waiting for it/g;
+	is( scalar(@waits), 1, 'waiting logged the once' );
+	stop_run('TERM');
+}; ## end 'database gone for a while' => sub
+
+subtest 'refused alert' => sub {
+	first_run();
+	add_to_eve( 1, 666, 2 );
+	wait_for_stored( '1 2', 'skipped and the next stored' );
+	my @refusals = logged() =~ /SQL INSERT issue.*refused/g;
+	is( scalar(@refusals), 1, 'logged the once' );
+	stop_run('TERM');
+}; ## end 'refused alert' => sub
 
 subtest 'unusable positions file' => sub {
 	foreach my $contents ( '{ not json', '[]', '{"foo":[]}' ) {
