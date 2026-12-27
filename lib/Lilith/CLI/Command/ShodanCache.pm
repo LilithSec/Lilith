@@ -72,7 +72,8 @@ sub opt_spec {
 # Returns: whatever the chosen renderer returned. Prints a row per address
 # looked up, and a summary line accounting for every address the window named
 # -- including the ones dropped, so a run that did nothing says why rather than
-# printing nothing. Exits 0 unless the database or the config is unusable; an
+# printing nothing. With another run still going, says so on STDERR and does
+# nothing. Exits 0 unless the database or the config is unusable; an
 # address Shodan cannot answer for is a row, not a failure.
 sub execute {
 	my ( $self, $opt, $args ) = @_;
@@ -91,6 +92,18 @@ sub execute {
 
 	# See Lilith::Shodan::fetch for what history costs and buys.
 	my $history = $toml->{shodan_history} ? 1 : 0;
+
+	# --ip is one lookup asked for by hand and a dry run is none, so neither has to
+	# wait on a long run. Taken ahead of working out what to look up, as what the
+	# last run looked up is then known.
+	my $locks = !$opt->{dry_run} && !defined( $opt->{ip} );
+	if ( $locks && !$lilith->job_lock('shodan_cache') ) {
+		print STDERR "another shodan_cache run is still going; nothing done\n";
+		if ( $opt->{output} eq 'json' ) {
+			$self->print_json( { summary => { already_running => 1 }, results => [] }, $opt->{pretty} );
+		}
+		return;
+	}
 
 	my @tables = grep { $_ ne '' } split( /\s*,\s*/, defined( $opt->{tables} ) ? $opt->{tables} : '' );
 
@@ -158,6 +171,10 @@ sub execute {
 			}
 		);
 	} ## end foreach my $ip (@wanted)
+
+	if ($locks) {
+		$lilith->job_unlock('shodan_cache');
+	}
 
 	# A dry run has looked nothing up, so it must not be counted as having done
 	# so; what it produced is a list of what a real run would ask about.

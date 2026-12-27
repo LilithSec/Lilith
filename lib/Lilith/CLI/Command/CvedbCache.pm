@@ -71,6 +71,7 @@ sub opt_spec {
 # Returns: whatever the chosen renderer returned. Prints a row per id looked
 # up, and a summary line accounting for every id scanned -- including the ones
 # dropped, so a run that did nothing says why rather than printing nothing.
+# With another run still going, says so on STDERR and does nothing.
 # Exits 0 unless the database or the config is unusable; an id CVEDB cannot
 # answer for is a row, not a failure.
 sub execute {
@@ -84,6 +85,18 @@ sub execute {
 		? $toml->{cvedb_cache_ttl} + 0
 		: 604800;
 	die("cvedb_cache_ttl is 0, so every run would refetch everything; set it before running this\n") unless $ttl > 0;
+
+	# A dry run asks CVEDB nothing, so it does not have to wait on a long run. Taken
+	# ahead of working out what to look up, as what the last run looked up is then
+	# known.
+	my $locks = !$opt->{dry_run};
+	if ( $locks && !$lilith->job_lock('cvedb_cache') ) {
+		print STDERR "another cvedb_cache run is still going; nothing done\n";
+		if ( $opt->{output} eq 'json' ) {
+			$self->print_json( { summary => { already_running => 1 }, results => [] }, $opt->{pretty} );
+		}
+		return;
+	}
 
 	my $ids     = $lilith->shodan_cache_cves( go_back_seconds => $opt->{s} );
 	my $scanned = scalar @{$ids};
@@ -143,6 +156,10 @@ sub execute {
 			}
 		);
 	} ## end foreach my $cve (@wanted)
+
+	if ($locks) {
+		$lilith->job_unlock('cvedb_cache');
+	}
 
 	# A dry run has looked nothing up, so it must not be counted as having done
 	# so; what it produced is a list of what a real run would ask about.

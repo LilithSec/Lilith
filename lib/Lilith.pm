@@ -3501,10 +3501,6 @@ and C<escalations> (an array ref of per-match details).
 
 =cut
 
-# The advisory lock an auto_escalate run holds. The number means nothing; it
-# only has to be the same for every run and used for nothing else.
-my $AUTO_ESCALATE_LOCK = 5150666;
-
 sub auto_escalate {
 	my ( $self, %opts ) = @_;
 
@@ -3533,11 +3529,8 @@ sub auto_escalate {
 	my %target_id = map { $_->{name} => $_->{id} }
 		@{ $dbh->selectall_arrayref( 'select id, name from escalation_targets;', { Slice => {} } ) };
 
-	if ( !$dry ) {
-		my ($locked) = $dbh->selectrow_array( 'select pg_try_advisory_lock(?);', undef, $AUTO_ESCALATE_LOCK );
-		if ( !$locked ) {
-			return undef;
-		}
+	if ( !$dry && !$self->job_lock('auto_escalate') ) {
+		return undef;
 	}
 
 	my @summaries;
@@ -3558,10 +3551,8 @@ sub auto_escalate {
 	};
 	my $error = $@;
 
-	# The connection is a shared one that outlives this, so the lock has to be let
-	# go of here. If it can not be, the connection is gone and the lock with it.
 	if ( !$dry ) {
-		eval { $dbh->do( 'select pg_advisory_unlock(?);', undef, $AUTO_ESCALATE_LOCK ); };
+		$self->job_unlock('auto_escalate');
 	}
 	if ( $error ne '' ) {
 		die($error);
@@ -3953,6 +3944,58 @@ sub _escalation_dbh {
 
 	return $dbh;
 } ## end sub _escalation_dbh
+
+=head2 job_lock
+
+Claims a job that only one process may be doing at a time, for the commands run
+from a timer. Returns 1 if it got it and 0 if another process has it, with out
+waiting for it.
+
+    if ( !$lilith->job_lock('shodan_cache') ) {
+        die('another run is still going');
+    }
+    # ... do the job
+    $lilith->job_unlock('shodan_cache');
+
+Takes the name of the job, one of C<auto_escalate>, C<shodan_cache>, or
+C<cvedb_cache>, and dies on any other.
+
+It is a PostgreSQL advisory lock, so it holds for everything using the same
+database, whatever machine that is on. It goes away with the connection, so a
+process that dies does not leave it held.
+
+=cut
+
+# The number each lock is known to PostgreSQL by. They mean nothing; each only
+# has to stay the same and be used for nothing else.
+my %JOB_LOCK_ID = ( auto_escalate => 5150666, shodan_cache => 5150667, cvedb_cache => 5150668 );
+
+sub job_lock {
+	my ( $self, $job ) = @_;
+
+	die( '"' . ( $job // 'undef' ) . '" is not a known job' ) unless defined($job) && $JOB_LOCK_ID{$job};
+
+	my ($locked)
+		= $self->_escalation_dbh->selectrow_array( 'select pg_try_advisory_lock(?);', undef, $JOB_LOCK_ID{$job} );
+	return $locked ? 1 : 0;
+} ## end sub job_lock
+
+=head2 job_unlock
+
+Lets go of what L</job_lock> claimed. The connection is shared and outlives any
+one job, so this has to be called once done unless the process is about to exit.
+
+    $lilith->job_unlock('shodan_cache');
+
+=cut
+
+sub job_unlock {
+	my ( $self, $job ) = @_;
+
+	# if this fails, the connection is gone and the lock with it
+	eval { $self->_escalation_dbh->do( 'select pg_advisory_unlock(?);', undef, $JOB_LOCK_ID{$job} ); };
+	return;
+}
 
 =head2 stats
 

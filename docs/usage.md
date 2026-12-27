@@ -220,9 +220,9 @@ hand first. See [configuration](configuration.md#shodan) for the settings.
 # what a run would ask about, without asking
 lilith shodan_cache --dry-run
 
-# the last ten minutes, for a timer run every minute -- wide so late or
+# the last hour, for a timer run every minute -- wide so late or
 # long runs cost nothing
-lilith shodan_cache -s 600
+lilith shodan_cache -s 3600
 
 # the whole database, five hundred addresses at a time
 lilith shodan_cache -s 0 --limit 500
@@ -256,7 +256,9 @@ skipped.
 up twice is its own cache entry, so a window wider than the interval it runs
 on is safe, and is what keeps an alert ingested between runs from being
 missed. CAPE is read on its `stop` time, which can lag ingestion, so give it
-room.
+room. Only one run goes at a time; one started while another is still going does
+nothing, unless it is for `--ip` or `--dry-run`. The same goes for
+`cvedb_cache`, which does not wait on this one or the other way around.
 
 Shodan allows about a request a second and this obeys that, so a run costs
 roughly a second per address it has to look up. In steady state that is a
@@ -284,9 +286,9 @@ badges are annotated from; the web never asks CVEDB itself. See
 # what a run would ask about, without asking
 lilith cvedb_cache --dry-run
 
-# the last twenty minutes of shodan_cache, for a timer run every minute --
+# the last hour of shodan_cache, for a timer run every minute --
 # wide so late or long runs cost nothing
-lilith cvedb_cache -s 1200
+lilith cvedb_cache -s 3600
 
 # the whole table, two hundred ids at a time
 lilith cvedb_cache -s 0 --limit 200

@@ -93,6 +93,7 @@ t/lilith-eve-instances.t
 t/lilith-extend.t
 t/lilith-fork-dbh.t
 t/lilith-insert-alert.t
+t/lilith-job-lock.t
 t/lilith-migrate-cli.t
 t/lilith-new.t
 t/lilith-non-ascii.t

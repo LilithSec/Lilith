@@ -278,7 +278,7 @@ There is no rc.d script, and should not be: this is a periodic job rather
 than a daemon, so unlike `lilith run` and `mojo_lilith` there is nothing for
 `service` to supervise.
 
-All three run every minute with `-s 600`, so whoever is in the web UI sees a
+All three run every minute with `-s 3600`, so whoever is in the web UI sees a
 new address's data about as soon as it can exist. The `-s` window only
 bounds how far back each run reads; an address's own cache entry is what
 stops it being looked up twice, so the window being much wider than the
@@ -296,6 +296,10 @@ lilith shodan_cache -s 0 --limit 500
 ```
 
 Repeat until it reports nothing left to reach, then install the timer.
+
+Only one run goes at a time, one started while another is still going doing
+nothing. So a run that takes longer than the `-s` window may leave out addresses
+first seen while it was going. `lilith shodan_cache -s 0` picks those up.
 
 ### The CVEDB cache timer
 
@@ -319,7 +323,7 @@ install -m 0644 rc/lilith-cvedb-cache.cron /etc/cron.d/lilith-cvedb-cache
 install -m 0644 rc/lilith-cvedb-cache.cron /usr/local/etc/cron.d/lilith-cvedb-cache
 ```
 
-All three run every minute with `-s 1200 --limit 200`, the same cadence as
+All three run every minute with `-s 3600 --limit 200`, the same cadence as
 the Shodan cache timer they feed off. As with that timer, the `-s` window
 only bounds how far back in `shodan_cache` each run reads; an id's own cache
 entry is what stops it being fetched twice, so the window being much wider

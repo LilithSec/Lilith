@@ -36,6 +36,6 @@ Type=oneshot
 User=lilith
 Group=lilith
 Nice=10
-ExecStart=/usr/local/bin/lilith shodan_cache -s 600
+ExecStart=/usr/local/bin/lilith shodan_cache -s 3600
 # to use a non default config file, comment the line above and use:
-#ExecStart=/usr/local/bin/lilith --config /usr/local/etc/lilith.toml shodan_cache -s 600
+#ExecStart=/usr/local/bin/lilith --config /usr/local/etc/lilith.toml shodan_cache -s 3600

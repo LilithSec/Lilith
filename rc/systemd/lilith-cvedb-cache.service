@@ -36,6 +36,6 @@ Type=oneshot
 User=lilith
 Group=lilith
 Nice=10
-ExecStart=/usr/local/bin/lilith cvedb_cache -s 1200 --limit 200
+ExecStart=/usr/local/bin/lilith cvedb_cache -s 3600 --limit 200
 # to use a non default config file, comment the line above and use:
-#ExecStart=/usr/local/bin/lilith --config /usr/local/etc/lilith.toml cvedb_cache -s 1200 --limit 200
+#ExecStart=/usr/local/bin/lilith --config /usr/local/etc/lilith.toml cvedb_cache -s 3600 --limit 200
