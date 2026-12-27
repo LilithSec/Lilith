@@ -23,7 +23,7 @@ load_rc_config $name
 # set defaults
 : ${lilith_enable:=NO}
 : ${lilith_user:="root"}
-: ${lilith_wheel:="wheel"}
+: ${lilith_group:="wheel"}
 : ${lilith_flags:=""}
 : ${lilith_facility:="daemon"}
 : ${lilith_priority:="debug"}
