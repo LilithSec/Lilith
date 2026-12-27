@@ -93,6 +93,7 @@ t/lilith-new.t
 t/lilith-parse-eve.t
 t/lilith-prune.t
 t/lilith-receiver.t
+t/lilith-run-logging.t
 t/lilith-search-bucket.t
 t/lilith-search-class.t
 t/lilith-search-shodan.t

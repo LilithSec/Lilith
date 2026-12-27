@@ -9,13 +9,13 @@ use Sys::Hostname        qw( hostname );
 use DBI                  ();
 use Digest::SHA          qw(sha256_base64);
 use Socket               qw( AF_INET AF_INET6 inet_pton );
-use Sys::Syslog          qw( closelog openlog syslog );
 use POSIX                qw( strftime );
 use Time::Piece::Guess   ();
 use Lilith::Schema       ();
 use Lilith::Escalate     ();
 use Lilith::AutoEscalate ();
 use Lilith::DBUtil       qw( local_networks_frag );
+use Log::Drek 'log_drek', { ident => 'lilith' };
 
 =head1 NAME
 
@@ -1150,9 +1150,7 @@ sub run {
 	eval { DBI->connect_cached( $self->{dsn}, $self->{user}, $self->{pass}, { RaiseError => 1 } ); };
 	if ($@) {
 		warn($@);
-		openlog( 'lilith', undef, 'daemon' );
-		syslog( 'LOG_ERR', $@ );
-		closelog;
+		log_drek( 'err', $@ );
 	}
 
 	# process each file
@@ -1165,21 +1163,29 @@ sub run {
 		}
 
 		# Skip malformed instances with a warning rather than dying, so one bad
-		# entry does not take down monitoring of the valid ones.
+		# entry does not take down monitoring of the valid ones. Logged as well as
+		# warned, as STDERR is /dev/null once daemonized.
 		if ( !defined( $item->{type} ) ) {
-			warn( 'No type specified for ' . $item->{instance} . '; skipping this instance' );
+			my $message = 'No type specified for ' . $item->{instance} . '; skipping this instance';
+			warn($message);
+			log_drek( 'err', $message );
 			next;
 		} elsif ( !$KNOWN_TABLE_TYPES{ $item->{type} } ) {
-			warn(     'Type, '
-					. $item->{type}
-					. ', for instance '
-					. $item->{instance}
-					. ' is not a known type; skipping this instance' );
+			my $message
+				= 'Type, '
+				. $item->{type}
+				. ', for instance '
+				. $item->{instance}
+				. ' is not a known type; skipping this instance';
+			warn($message);
+			log_drek( 'err', $message );
 			next;
 		}
 
 		if ( !defined( $item->{eve} ) ) {
-			warn( 'No file specified for ' . $item->{instance} . '; skipping this instance' );
+			my $message = 'No file specified for ' . $item->{instance} . '; skipping this instance';
+			warn($message);
+			log_drek( 'err', $message );
 			next;
 		}
 
@@ -1213,10 +1219,9 @@ sub run {
 						}
 					};
 					if ($@) {
-						warn( 'SQL INSERT issue... ' . $@ );
-						openlog( 'lilith', undef, 'daemon' );
-						syslog( 'LOG_ERR', 'SQL INSERT issue... ' . $@ );
-						closelog;
+						my $message = 'SQL INSERT issue... ' . $@;
+						warn($message);
+						log_drek( 'err', $message );
 					}
 
 				},

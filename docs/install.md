@@ -15,6 +15,7 @@ Declared in `Makefile.PL`; the load bearing ones are below.
 | `Text::ANSITable`, `Term::ANSIColor`    | the CLI's table output                         |
 | `Mail::SPF`, `Mail::DMARC`, `Mail::DKIM`| the web UI's mail checks under Domain Info     |
 | `Net::Server::Daemonize`                | `run --daemonize`                              |
+| `Log::Drek`                             | the ingest daemon's logging to syslog          |
 | `File::ShareDir`                        | finding the templates, public assets, migrations |
 
 Optional, each powering a single feature and loaded lazily — Lilith runs

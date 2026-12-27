@@ -19,8 +19,8 @@ use warnings;
 use parent 'Lilith::CLI::Command';
 use Lilith::CLI::Util      qw( eve_instances );
 use TOML::Tiny             qw( to_toml );
-use Sys::Syslog            qw( openlog syslog );
 use Net::Server::Daemonize qw( daemonize );
+use Log::Drek 'log_drek', { ident => 'lilith' };
 
 sub abstract { 'start processing the EVE logs and daemonize' }
 
@@ -57,9 +57,8 @@ sub execute {
 	my $lilith = $self->lilith;
 	my $toml   = $self->config;
 
-	openlog( 'lilith', undef, 'daemon' );
 	my $message = 'Lilith starting...';
-	syslog( 'info', $message );
+	log_drek( 'info', $message );
 	print $message. "\n";
 
 	$message = 'dsn: ';
@@ -68,7 +67,7 @@ sub execute {
 	} else {
 		$message = $message . '***undefined***';
 	}
-	syslog( 'info', $message );
+	log_drek( 'info', $message );
 	print $message. "\n";
 
 	$message = 'user: ';
@@ -77,7 +76,7 @@ sub execute {
 	} else {
 		$message = $message . '***undefined***';
 	}
-	syslog( 'info', $message );
+	log_drek( 'info', $message );
 	print $message. "\n";
 
 	$message = 'pass: ';
@@ -86,24 +85,24 @@ sub execute {
 	} else {
 		$message = $message . '***undefined***';
 	}
-	syslog( 'info', $message );
+	log_drek( 'info', $message );
 	print $message. "\n\n";
 
 	$message = 'Configured Instances...';
-	syslog( 'info', $message );
+	log_drek( 'info', $message );
 	print $message. "\n";
 
 	my %files = eve_instances($toml);
 
 	foreach my $line ( split( /\n/, to_toml( \%files ) ) ) {
-		syslog( 'info', $line );
+		log_drek( 'info', $line );
 		print $line. "\n";
 	}
 
 	print "\n\n";
 
 	$message = 'Calling Lilith->run now....';
-	syslog( 'info', $message );
+	log_drek( 'info', $message );
 	print $message. "\n";
 
 	if ( $opt->{daemonize} ) {

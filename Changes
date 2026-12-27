@@ -136,6 +136,8 @@ Revision history for Lilith
 		   for it.
 		 - Add db_size() and lilith db_size, showing the rows and size
 		   on disk of each table.
+		 - lilith run: log via Log::Drek, so syslog being unreachable
+		   no longer kills the daemon.
 
 3.0.0	2026-06-25/01:00
 		 - use DBIx::Class::Migration

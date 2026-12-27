@@ -44,7 +44,8 @@ an `alert` event for Suricata, Sagan, and CAPE, or a judgment record for
 Baphomet (whose event types can be trimmed further with
 `baphomet_event_ignore`). A malformed instance (missing `eve` or an unknown
 `type`) is warned about and skipped, so one bad entry does not stop
-monitoring of the valid ones. Errors also go to syslog (facility `daemon`).
+monitoring of the valid ones. Those warnings and any errors also go to
+syslog (facility `daemon`).
 
 For every alert an `event_id` is computed as the SHA256 (base64) of
 instance + host + timestamp + flow id + interface, giving a stable handle
