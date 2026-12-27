@@ -14,6 +14,8 @@ Declared in `Makefile.PL`; the load bearing ones are below.
 | `JSON`, `TOML::Tiny`                    | EVE decoding and the config file               |
 | `Text::ANSITable`, `Term::ANSIColor`    | the CLI's table output                         |
 | `Mail::SPF`, `Mail::DMARC`, `Mail::DKIM`| the web UI's mail checks under Domain Info     |
+| `JSON::Path`                            | picking fields out of an event for Syslog escalation |
+| `Authen::SASL`                          | logging in to the mail server for Email escalation |
 | `Net::Server::Daemonize`                | `run --daemonize`                              |
 | `Log::Drek`                             | the ingest daemon's logging to syslog          |
 | `File::ShareDir`                        | finding the templates, public assets, migrations |

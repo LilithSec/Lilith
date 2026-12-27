@@ -19,10 +19,12 @@ my %WriteMakefileArgs = (
 		'File::ShareDir::Install' => '0',
 	},
 	TEST_REQUIRES => {
-		'Test::More' => '0',
+		'Test::Exception' => '0',
+		'Test::More'      => '0',
 	},
 	PREREQ_PM => {
 		'App::Cmd'               => '0.331',
+		'Authen::SASL'           => '0',
 		'Crypt::URandom'         => '0',
 		'DBI'                    => '1.643',
 		'DBIx::Class'            => '0',
@@ -42,6 +44,7 @@ my %WriteMakefileArgs = (
 		'File::Slurp'            => '0',
 		'Gzip::Faster'           => '0',
 		'JSON'                   => '0',
+		'JSON::Path'             => '0',
 		'Log::Drek'              => '0',
 		'MIME::Base64'           => '0',
 		'Net::Server::Daemonize' => '0',
