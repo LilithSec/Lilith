@@ -86,6 +86,7 @@ t/lib/TestPG.pm
 t/lilith-alert-tables.t
 t/lilith-cape-submit.t
 t/lilith-cape-tls.t
+t/lilith-array-columns.t
 t/lilith-class-methods.t
 t/lilith-cvedb-cli.t
 t/lilith-cvedb.t

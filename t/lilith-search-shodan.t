@@ -86,25 +86,25 @@ my $cvss_coalesce
 
 is_deeply(
 	filter_clauses( shodan_src_tag => 'tor' ),
-	[ \[ $src_tag_exists, '{"tor"}' ] ],
+	[ \[ $src_tag_exists, [ {}, ['tor'] ] ] ],
 	'a source tag becomes one EXISTS overlap'
 );
 
 is_deeply(
 	filter_clauses( shodan_src_tag => [ 'tor', 'vpn' ] ),
-	[ \[ $src_tag_exists, '{"tor","vpn"}' ] ],
+	[ \[ $src_tag_exists, [ {}, [ 'tor', 'vpn' ] ] ] ],
 	'several tags stay one overlap, which reads any-of'
 );
 
 is_deeply(
 	filter_clauses( shodan_src_tag => [ 'tor', '!honeypot' ] ),
-	[ \[ $src_tag_exists, '{"tor"}' ], \[ 'not ' . $src_tag_exists, '{"honeypot"}' ] ],
+	[ \[ $src_tag_exists, [ {}, ['tor'] ] ], \[ 'not ' . $src_tag_exists, [ {}, ['honeypot'] ] ] ],
 	'a negated tag becomes a NOT EXISTS of its own'
 );
 
 is_deeply(
 	filter_clauses( shodan_dest_tag => 'compromised' ),
-	[ \[ $dest_tag_exists, '{"compromised"}' ] ],
+	[ \[ $dest_tag_exists, [ {}, ['compromised'] ] ] ],
 	'the dest side filters dest_ip'
 );
 
@@ -183,25 +183,25 @@ like( $bad_cvss, qr/"seven" does not appear to be a valid item/, 'a non-numeric 
 
 is_deeply(
 	filter_clauses( cve => 'CVE-2021-44228' ),
-	[ \[ 'me.cves && ?::text[]', '{"CVE-2021-44228"}' ] ],
+	[ \[ 'me.cves && ?::text[]', [ {}, ['CVE-2021-44228'] ] ] ],
 	'a cve becomes one overlap against the cves column'
 );
 
 is_deeply(
 	filter_clauses( cve => 'cve_2021_44228' ),
-	[ \[ 'me.cves && ?::text[]', '{"CVE-2021-44228"}' ] ],
+	[ \[ 'me.cves && ?::text[]', [ {}, ['CVE-2021-44228'] ] ] ],
 	'underscored lowercase normalizes to the canonical id'
 );
 
 is_deeply(
 	filter_clauses( cve => '2021-44228' ),
-	[ \[ 'me.cves && ?::text[]', '{"CVE-2021-44228"}' ] ],
+	[ \[ 'me.cves && ?::text[]', [ {}, ['CVE-2021-44228'] ] ] ],
 	'a bare year-number pair gains the prefix'
 );
 
 is_deeply(
 	filter_clauses( cve => '!CVE-2021-44228' ),
-	[ \[ 'not coalesce(me.cves && ?::text[], false)', '{"CVE-2021-44228"}' ] ],
+	[ \[ 'not coalesce(me.cves && ?::text[], false)', [ {}, ['CVE-2021-44228'] ] ] ],
 	'a negated cve is null-safe, so a rule naming none still matches'
 );
 

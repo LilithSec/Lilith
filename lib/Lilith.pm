@@ -1060,9 +1060,7 @@ sub receiver_apikey_create {
 
 	die('"name" is required') if !defined $opts{name} || $opts{name} eq '';
 
-	my $enabled   = ( !defined $opts{enabled} || $opts{enabled} ) ? 1 : 0;
-	my $ips       = $self->_receiver_array_or_null( $opts{allowed_ips} );
-	my $instances = $self->_receiver_array_or_null( $opts{allowed_instances} );
+	my $enabled = ( !defined $opts{enabled} || $opts{enabled} ) ? 1 : 0;
 
 	my $token = $self->_receiver_key_generate;
 
@@ -1071,7 +1069,8 @@ sub receiver_apikey_create {
 		= $dbh->prepare( 'insert into receiver_apikeys'
 			. ' ( name, key_sha256, enabled, allowed_ips, allowed_instances, description )'
 			. ' VALUES ( ?, ?, ?, ?, ?, ? ) RETURNING id;' );
-	$sth->execute( $opts{name}, sha256_base64($token), $enabled, $ips, $instances, $opts{description} );
+	$sth->execute( $opts{name}, sha256_base64($token), $enabled,
+		@opts{qw( allowed_ips allowed_instances description )} );
 
 	my ($id) = $sth->fetchrow_array;
 
@@ -1147,14 +1146,8 @@ sub receiver_apikey_update {
 	my $enabled     = exists $opts{enabled}     ? ( $opts{enabled} ? 1 : 0 )    : ( $existing->{enabled} ? 1 : 0 );
 	my $description = exists $opts{description} ? $opts{description}            : $existing->{description};
 
-	my $ips
-		= exists $opts{allowed_ips}
-		? $self->_receiver_array_or_null( $opts{allowed_ips} )
-		: $self->_receiver_array_or_null( $existing->{allowed_ips} );
-	my $instances
-		= exists $opts{allowed_instances}
-		? $self->_receiver_array_or_null( $opts{allowed_instances} )
-		: $self->_receiver_array_or_null( $existing->{allowed_instances} );
+	my $ips       = exists $opts{allowed_ips}       ? $opts{allowed_ips}       : $existing->{allowed_ips};
+	my $instances = exists $opts{allowed_instances} ? $opts{allowed_instances} : $existing->{allowed_instances};
 
 	my $dbh = $self->_escalation_dbh;
 	my $sth = $dbh->prepare( 'update receiver_apikeys set name = ?, enabled = ?, allowed_ips = ?,'
@@ -1203,31 +1196,6 @@ sub _receiver_key_generate {
 
 	require Crypt::URandom;
 	return unpack( 'H*', Crypt::URandom::urandom(32) );
-}
-
-# Turn an array ref into a Postgres array literal for binding, or undef (=> SQL
-# NULL, meaning unrestricted) for an empty/undef list. Shared by the cidr[] and
-# varchar[] receiver columns -- both take the same {"a","b"} text form.
-#
-# Args:
-#
-#   - $list :: array ref of scope entries, or undef. For allowed_ips these are
-#     hosts or CIDR subnets ('10.0.0.0/8'); for allowed_instances, names or
-#     globs ('foo-*').
-#
-# Returns: the Postgres array literal as a string, or undef for an empty or
-# missing list. undef binds as SQL NULL, which on both columns means
-# unrestricted rather than "matches nothing" -- so clearing a scope widens the
-# key rather than locking it out.
-#
-#     $self->_receiver_array_or_null( [ '10.0.0.0/8' ] );    # '{"10.0.0.0/8"}'
-#     $self->_receiver_array_or_null( [] );                  # undef
-sub _receiver_array_or_null {
-	my ( $self, $list ) = @_;
-
-	return undef if ref $list ne 'ARRAY' || !@{$list};
-
-	return $self->_pg_text_array($list);
 }
 
 =head2 run
@@ -2478,6 +2446,9 @@ sub search {
 	# cape is skipped for the same reason Lilith::Stats offers it no
 	# enrichment dimensions: a detonation's addresses describe the submitter.
 	if ( $alert_table_for{ $opts{table} }{shodan} ) {
+		# DBIx::Class reads an array ref as [ $type, $value ], so an array being
+		# bound as a value has to be put in one of those. The cast already says what
+		# type it is, hence the {}.
 		my @shodan_clauses;
 		my $shodan_max_cvss;
 
@@ -2499,9 +2470,9 @@ sub search {
 					= 'exists (select 1 from shodan_cache where shodan_cache.ip = me.'
 					. $ip_column
 					. ' and shodan_cache.tags && ?::varchar[])';
-				push( @shodan_clauses, \[ $tag_exists, $self->_pg_text_array( \@tag_positive ) ] )
+				push( @shodan_clauses, \[ $tag_exists, [ {}, \@tag_positive ] ] )
 					if @tag_positive;
-				push( @shodan_clauses, \[ 'not ' . $tag_exists, $self->_pg_text_array( \@tag_negative ) ] )
+				push( @shodan_clauses, \[ 'not ' . $tag_exists, [ {}, \@tag_negative ] ] )
 					if @tag_negative;
 			} ## end if (@tag_values)
 
@@ -2596,15 +2567,13 @@ sub search {
 
 		if ( @cve_positive || @cve_negative ) {
 			$search->{'-and'} = [] if !defined( $search->{'-and'} );
-			push( @{ $search->{'-and'} }, \[ 'me.cves && ?::text[]', $self->_pg_text_array( \@cve_positive ) ] )
+			push( @{ $search->{'-and'} }, \[ 'me.cves && ?::text[]', [ {}, \@cve_positive ] ] )
 				if @cve_positive;
 
 			# coalesce so a rule naming no ids at all counts as not naming it
-			push(
-				@{ $search->{'-and'} },
-				\[ 'not coalesce(me.cves && ?::text[], false)', $self->_pg_text_array( \@cve_negative ) ]
-			) if @cve_negative;
-		} ## end if ( @cve_positive || @cve_negative )
+			push( @{ $search->{'-and'} }, \[ 'not coalesce(me.cves && ?::text[], false)', [ {}, \@cve_negative ] ] )
+				if @cve_negative;
+		}
 	} ## end if ( defined( $opts{cve} ) && $opts{table}...)
 
 	# shodan_src_cve_match / shodan_dest_cve_match, as the POD above lays out.
@@ -3161,8 +3130,7 @@ sub auto_escalations {
 		= $dbh->selectall_arrayref( 'select * from auto_escalations order by priority asc, name asc;',
 			{ Slice => {} } );
 	foreach my $row ( @{$rules} ) {
-		$row->{rule}   = $self->_decode_jsonb_hash( $row->{rule} );
-		$row->{tables} = $self->_auto_decode_tables( $row->{tables} );
+		$row->{rule} = $self->_decode_jsonb_hash( $row->{rule} );
 	}
 
 	return $rules;
@@ -3195,8 +3163,7 @@ sub auto_escalation_get {
 		die( 'no auto escalation with the id "' . $id . '"' );
 	}
 
-	$row->{rule}   = $self->_decode_jsonb_hash( $row->{rule} );
-	$row->{tables} = $self->_auto_decode_tables( $row->{tables} );
+	$row->{rule} = $self->_decode_jsonb_hash( $row->{rule} );
 
 	return $row;
 } ## end sub auto_escalation_get
@@ -3250,12 +3217,7 @@ sub auto_escalation_create {
 		= $dbh->prepare(
 			  'insert into auto_escalations ( name, enabled, priority, tables, rule, stop_on_match, description )'
 			. ' VALUES ( ?, ?, ?, ?::varchar[], ?, ?, ? ) RETURNING id;' );
-	$sth->execute(
-		$opts{name}, $enabled, $priority,
-		$self->_pg_text_array($tables),
-		to_json( $opts{rule} ),
-		$stop, $opts{description}
-	);
+	$sth->execute( $opts{name}, $enabled, $priority, $tables, to_json( $opts{rule} ), $stop, $opts{description} );
 
 	my ($id) = $sth->fetchrow_array;
 
@@ -3302,8 +3264,7 @@ sub auto_escalation_update {
 	my $sth
 		= $dbh->prepare( 'update auto_escalations set name = ?, enabled = ?, priority = ?, tables = ?::varchar[],'
 			. ' rule = ?, stop_on_match = ?, description = ?, updated = now() where id = ?;' );
-	$sth->execute( $name, $enabled, $priority, $self->_pg_text_array($tables),
-		to_json($rule), $stop, $description, $opts{id} );
+	$sth->execute( $name, $enabled, $priority, $tables, to_json($rule), $stop, $description, $opts{id} );
 
 	return 1;
 } ## end sub auto_escalation_update
@@ -3754,7 +3715,7 @@ sub _auto_mark {
 	my @ids = map { $_->{id} } @{$events};
 
 	my $sth = $dbh->prepare( 'update ' . $alert_table . ' set auto_escalated = now() where id = ANY(?::bigint[]);' );
-	$sth->execute( $self->_pg_text_array( \@ids ) );
+	$sth->execute( \@ids );
 
 	return 1;
 } ## end sub _auto_mark
@@ -3786,44 +3747,6 @@ sub _decode_jsonb_hash {
 
 	return ref($decoded) eq 'HASH' ? $decoded : {};
 } ## end sub _decode_jsonb_hash
-
-# Decodes a tables column into an array ref, accepting either a expanded array
-# ref (DBD::Pg default) or a raw PostgreSQL array literal. The literal form is
-# parsed by hand rather than with a JSON decode: Postgres writes {a,b} with
-# optional double quotes, which is not JSON.
-#
-# Args:
-#
-#   - $tables :: the tables column as read from the database -- an array ref
-#     (already expanded), a literal such as '{suricata,sagan}' or
-#     '{"suricata","sagan"}', or undef.
-#
-# Returns: an array ref of short table type names, e.g. [ 'suricata', 'sagan' ].
-# undef, an empty literal, or anything unrecognised gives an empty array ref;
-# _auto_check_tables is what turns that into the default set.
-#
-#     $self->_auto_decode_tables('{suricata,cape}');    # [ 'suricata', 'cape' ]
-sub _auto_decode_tables {
-	my ( $self, $tables ) = @_;
-
-	return $tables if ref($tables) eq 'ARRAY';
-
-	if ( defined($tables) && !ref($tables) ) {
-		my $inner = $tables;
-		$inner =~ s/^\{//;
-		$inner =~ s/\}$//;
-		return [] if $inner eq '';
-		my @parts = map {
-			my $part = $_;
-			$part =~ s/^"//;
-			$part =~ s/"$//;
-			$part;
-		} split( /,/, $inner );
-		return \@parts;
-	} ## end if ( defined($tables) && !ref($tables) )
-
-	return [];
-} ## end sub _auto_decode_tables
 
 # validates a tables list against the known table types, returning a de-duped
 # array ref. baphomet is a valid table a rule may name, but it is deliberately
@@ -3858,35 +3781,6 @@ sub _auto_check_tables {
 
 	return \@out;
 } ## end sub _auto_check_tables
-
-# Builds a PostgreSQL array literal from an array ref, quoting each element.
-# Every element is quoted whether it needs it or not, and embedded quotes and
-# backslashes are escaped, so a value carrying a comma or a brace cannot break
-# out of its element. The result is bound as a single value and cast on the
-# Postgres side, e.g. ?::bigint[].
-#
-# Args:
-#
-#   - $list :: array ref of elements to render. Any scalar type -- callers pass
-#     row IDs, CIDR strings, and instance globs through the same routine. An
-#     undef element becomes an empty string rather than NULL.
-#
-# Returns: the array literal as a string, always braced, e.g. '{"1","2"}'. An
-# empty list gives '{}', which casts to an empty array rather than NULL.
-#
-#     $self->_pg_text_array( [ 1, 2 ] );    # '{"1","2"}'
-#     $sth->execute( $self->_pg_text_array( \@ids ) );
-sub _pg_text_array {
-	my ( $self, $list ) = @_;
-
-	my @items = map {
-		my $item = defined($_) ? $_ : '';
-		$item =~ s/(["\\])/\\$1/g;
-		'"' . $item . '"';
-	} @{$list};
-
-	return '{' . join( ',', @items ) . '}';
-} ## end sub _pg_text_array
 
 # A raw DBI handle on this object's connection details, for the parts that talk
 # to the database directly rather than through DBIx::Class -- escalation, auto
@@ -4295,11 +4189,15 @@ sub shodan_cache_put {
 	my $raw  = ref $opts{raw} eq 'HASH'  ? $opts{raw}  : {};
 	my $info = ref $opts{info} eq 'HASH' ? $opts{info} : {};
 
+	# the parts of it that are lists, with an empty one for any not there
+	my %list = map { $_ => ( ref $info->{$_} eq 'ARRAY' ? $info->{$_} : [] ) }
+		qw( ports tags cpes vulns hostnames callouts html_hashes cert_fingerprints banner_hashes products port_products );
+
 	# The worst score of the vulnerabilities that carry one, which is what a
 	# "this host has something serious" read wants and cannot be got from the
 	# CVE ids alone. Null when nothing scored -- the keyless tier never does.
 	my $max_cvss;
-	for my $vuln ( @{ ref $info->{vulns} eq 'ARRAY' ? $info->{vulns} : [] } ) {
+	for my $vuln ( @{ $list{vulns} } ) {
 		next unless ref $vuln eq 'HASH';
 		my $cvss = $vuln->{cvss};
 		next unless defined $cvss && $cvss =~ /^[0-9.]+$/;
@@ -4320,13 +4218,9 @@ sub shodan_cache_put {
 
 	# The callout keys are stored, not the display text, so the wording can change
 	# without stranding a stored value.
-	my $callout_keys = $self->_pg_text_array(
-		[
-			map  { $_->{key} }
-			grep { ref eq 'HASH' && defined $_->{key} && $_->{key} ne '' }
-				@{ ref $info->{callouts} eq 'ARRAY' ? $info->{callouts} : [] }
-		]
-	);
+	my @callout_keys = map { $_->{key} }
+		grep { ref eq 'HASH' && defined $_->{key} && $_->{key} ne '' } @{ $list{callouts} };
+	my @cves = map { $_->{cve} } grep { ref eq 'HASH' && defined $_->{cve} } @{ $list{vulns} };
 
 	my $sth
 		= $dbh->prepare( 'insert into shodan_cache'
@@ -4350,24 +4244,13 @@ sub shodan_cache_put {
 		( defined $opts{source} ? $opts{source} : '' ),
 		( keys %{$raw}          ? 1             : 0 ),
 		$last_update,
-		$self->_pg_text_array( ref $info->{ports} eq 'ARRAY' ? $info->{ports} : [] ),
-		$self->_pg_text_array( ref $info->{tags} eq 'ARRAY'  ? $info->{tags}  : [] ),
-		$self->_pg_text_array( ref $info->{cpes} eq 'ARRAY'  ? $info->{cpes}  : [] ),
-		$self->_pg_text_array(
-			[
-				map  { $_->{cve} }
-				grep { ref eq 'HASH' && defined $_->{cve} } @{ ref $info->{vulns} eq 'ARRAY' ? $info->{vulns} : [] }
-			]
-		),
+		@list{qw( ports tags cpes )},
+		\@cves,
 		$max_cvss,
-		$self->_pg_text_array( ref $info->{hostnames} eq 'ARRAY' ? $info->{hostnames} : [] ),
+		$list{hostnames},
 		@host_values,
-		$callout_keys,
-		$self->_pg_text_array( ref $info->{html_hashes} eq 'ARRAY'       ? $info->{html_hashes}       : [] ),
-		$self->_pg_text_array( ref $info->{cert_fingerprints} eq 'ARRAY' ? $info->{cert_fingerprints} : [] ),
-		$self->_pg_text_array( ref $info->{banner_hashes} eq 'ARRAY'     ? $info->{banner_hashes}     : [] ),
-		$self->_pg_text_array( ref $info->{products} eq 'ARRAY'          ? $info->{products}          : [] ),
-		$self->_pg_text_array( ref $info->{port_products} eq 'ARRAY'     ? $info->{port_products}     : [] ),
+		\@callout_keys,
+		@list{qw( html_hashes cert_fingerprints banner_hashes products port_products )},
 
 		# NUL bytes are stripped first: PostgreSQL jsonb cannot hold a NUL in a
 		# string, and Shodan banners carry them -- an out-of-band service's raw
@@ -4511,7 +4394,7 @@ sub shodan_cache_badges {
 			. ' as max_cvss'
 			. ', vulns, coalesce(array_length(vulns, 1), 0) as vuln_count from shodan_cache'
 			. ' where ip = any(?::inet[]) and source = ? and fetched > now() - (? || \' seconds\')::interval;' );
-	$sth->execute( $self->_pg_text_array($ips), ( defined $opts{source} ? $opts{source} : '' ), $ttl );
+	$sth->execute( $ips, ( defined $opts{source} ? $opts{source} : '' ), $ttl );
 
 	my %badges;
 	while ( my $row = $sth->fetchrow_hashref ) {
@@ -4589,7 +4472,7 @@ sub shodan_cache_info {
 		= $dbh->prepare( 'select host(ip) as ip, found,'
 			. ' extract(epoch from now() - fetched)::bigint as age_seconds, raw from shodan_cache'
 			. ' where ip = any(?::inet[]) and source = ? and fetched > now() - (? || \' seconds\')::interval;' );
-	$sth->execute( $self->_pg_text_array($ips), ( defined $opts{source} ? $opts{source} : '' ), $ttl );
+	$sth->execute( $ips, ( defined $opts{source} ? $opts{source} : '' ), $ttl );
 
 	my %info;
 	while ( my $row = $sth->fetchrow_hashref ) {
@@ -5191,7 +5074,8 @@ sub shodan_neighbors {
 				. '[]) and ip <> ?::inet'
 				. ' group by value order by count desc, value limit '
 				. $NEIGHBOR_LIMIT,
-			{ Slice => {} }, $self->_pg_text_array($values), $ip
+			{ Slice => {} },
+			$values, $ip
 		);
 		return [ map { { value => $_->{value}, count => $_->{count} + 0 } } @{$rows} ];
 	}; ## end $shares = sub
@@ -5340,7 +5224,7 @@ sub cvedb_cache_annotations {
 		= $dbh->prepare( 'select cve, found, cvss, epss, kev, ransomware,'
 			. ' coalesce(raw->>\'summary\', \'\') as summary'
 			. ' from cvedb_cache where cve = any(?::varchar[]);' );
-	$sth->execute( $self->_pg_text_array($cves) );
+	$sth->execute($cves);
 
 	my %annotations;
 	while ( my $row = $sth->fetchrow_hashref ) {
@@ -5391,7 +5275,7 @@ sub cvedb_cache_stale {
 	my $dbh = $self->_escalation_dbh;
 	my $sth = $dbh->prepare( 'select cve, extract(epoch from (now() - fetched)) as age'
 			. ' from cvedb_cache where cve = any(?::varchar[]);' );
-	$sth->execute( $self->_pg_text_array($cves) );
+	$sth->execute($cves);
 
 	my %age;
 	while ( my $row = $sth->fetchrow_hashref ) {
