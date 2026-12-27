@@ -69,4 +69,27 @@ use Lilith::CLI::Util qw( eve_instances );
 	);
 }
 
+# ---------------------------------------------------------------------------
+# The sample config of the docs has a table of every kind, so gets no warnings.
+# ---------------------------------------------------------------------------
+
+{
+	require TOML::Tiny;
+
+	open( my $docs, '<', 'docs/configuration.md' ) or die($!);
+	my @samples = join( '', <$docs> ) =~ /^```toml\n(.*?)^```/gms;
+	close($docs);
+
+	my %seen;
+	foreach my $sample (@samples) {
+		my $toml = TOML::Tiny::from_toml($sample);
+		my @warnings;
+		local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+		eve_instances($toml);
+		is_deeply( \@warnings, [], 'nothing warned about in a sample of the docs' );
+		$seen{$_} = 1 foreach ( grep { ref( $toml->{$_} ) eq 'HASH' } keys( %{$toml} ) );
+	}
+	is_deeply( [ sort keys %seen ], [qw( allani cape_servers eves virani )], 'which have every kind of table in them' );
+}
+
 done_testing();

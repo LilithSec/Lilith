@@ -30,8 +30,9 @@ and the tests can just import them.
 =head2 eve_instances( $toml )
 
 Builds the instance => config hash for C<< Lilith->run >> from the parsed TOML.
-EVE instances live under the C<[eves.*]> table; any leftover top-level table is
-warned about in case it is an old-style instance definition.
+EVE instances live under the C<[eves.*]> table; any other top-level table that is
+not one of the config's own is warned about in case it is an old-style instance
+definition.
 
 =head2 esc_parse_set( @set )
 
@@ -70,9 +71,10 @@ sub eve_instances {
 	}
 
 	# Warn about stray top-level tables, which were instances prior to the move
-	# under [eves.*].
+	# under [eves.*]. These are the ones that are there for something else.
+	my %known_table = map { $_ => 1 } qw( eves allani virani cape_servers );
 	foreach my $key ( keys( %{$toml} ) ) {
-		next if $key eq 'eves';
+		next if $known_table{$key};
 		next unless ref( $toml->{$key} ) eq 'HASH';
 		warn(     'Top-level table ['
 				. $key
