@@ -2012,6 +2012,39 @@ sub _filter_values {
 	return grep { defined($_) && $_ ne '' } @values;
 }
 
+# Take apart a value for a numeric filter, such as '22' or '>=1024'. Whitespace in
+# it is ignored. Plain function, not a method.
+#
+# Args:
+#
+#   - $value :: the value as given, a number that may be led by one of <, <=, >,
+#     >=, or !.
+#   - $decimal :: true if the number may have a decimal part.
+#
+# Returns: the SQL operator and the number, with '=' for a plain number and '!='
+# for a negated one. An empty list if it is not such a value, leaving it to the
+# caller to die, as what to say differs.
+#
+#     _parse_comparison('22');             # ( '=', '22' )
+#     _parse_comparison('!22');            # ( '!=', '22' )
+#     _parse_comparison( '>= 7.5', 1 );    # ( '>=', '7.5' )
+#     _parse_comparison('7.5');            # ()
+sub _parse_comparison {
+	my ( $value, $decimal ) = @_;
+
+	$value =~ s/[\ \t]//g;
+	my $number_regex = $decimal ? qr/[0-9]+(?:\.[0-9]+)?/ : qr/[0-9]+/;
+	my ( $operator, $number ) = $value =~ /\A(<=|>=|<|>|!|)($number_regex)\z/ or return;
+
+	if ( $operator eq '' ) {
+		$operator = '=';
+	} elsif ( $operator eq '!' ) {
+		$operator = '!=';
+	}
+
+	return ( $operator, $number );
+} ## end sub _parse_comparison
+
 # Turn a fixed-vocabulary filter's values into search clauses, the assembly the
 # known and cve_match filters share: strip a leading '!' as negation, die on a
 # value outside the vocabulary, OR the positives together (a single one stays a
@@ -2220,51 +2253,20 @@ sub search {
 
 	foreach my $item ( grep { $search_filters{$_} eq 'number' } sort( keys(%search_filters) ) ) {
 		if ( defined( $opts{$item} ) && $table_has_column{$item} ) {
-			# malscore is the one column of these that is not a integer
-			my $number_regex = $item eq 'malscore' ? qr/[0-9]+(?:\.[0-9]+)?/ : qr/[0-9]+/;
-
 			# process each item
 			my @equals;    # plain numbers, any one of which will do
 			my @found;     # everything else, all of which have to hold
 			foreach my $arg ( @{ $opts{$item} } ) {
-				$arg =~ s/[\ \t]//g;
+				next if $arg !~ /\S/;
 
-				my $equality = '=';
-				my $number;
+				# malscore is the one column of these that is not a integer
+				my ( $equality, $number ) = _parse_comparison( $arg, $item eq 'malscore' )
+					or die( '"' . $arg . '" does not appear to be a valid item for a numeric search for the ' . $item );
 
-				# match the start of the item
-				if ( $arg =~ /^$number_regex$/ ) {
-					$number = $arg;
-				} elsif ( $arg =~ /^\<\=$number_regex$/ ) {
-					$arg =~ s/^\<\=//;
-					$equality = '<=';
-					$number   = $arg;
-				} elsif ( $arg =~ /^\<$number_regex$/ ) {
-					$arg =~ s/^\<//;
-					$equality = '<';
-					$number   = $arg;
-				} elsif ( $arg =~ /^\>\=$number_regex$/ ) {
-					$arg =~ s/^\>\=//;
-					$equality = '>=';
-					$number   = $arg;
-				} elsif ( $arg =~ /^\>$number_regex$/ ) {
-					$arg =~ s/^\>//;
-					$equality = '>';
-					$number   = $arg;
-				} elsif ( $arg =~ /^\!$number_regex$/ ) {
-					$arg =~ s/^\!//;
-					$equality = '!=';
-					$number   = $arg;
-				} elsif ( $arg =~ /^$/ ) {
-
-					# only exists for skipping one that was nothing but whitespace
-				} else {
-					# if we get here, it means we don't have a valid use case for what ever was passed and should error
-					die( '"' . $arg . '" does not appear to be a valid item for a numeric search for the ' . $item );
-				}
-				if ( defined($number) && $equality eq '=' ) {
+				if ( $equality eq '=' ) {
 					push( @equals, $number );
-				} elsif ( defined($number) ) {
+				} else {
+
 					# the undef is an "or is null", as a comparison to NULL is never true
 					push( @found, $equality eq '!=' ? [ { '!=' => $number }, undef ] : { $equality => $number } );
 				}
@@ -2325,32 +2327,10 @@ sub search {
 		my @positive;
 		my @negative;
 		foreach my $token ( @{ $opts{port} } ) {
-			$token =~ s/[\ \t]//g;
-			next if $token eq '';
+			next if $token !~ /\S/;
 
-			my $equality;
-			my $number;
-			if ( $token =~ /^([0-9]+)$/ ) {
-				$equality = '=';
-				$number   = $1;
-			} elsif ( $token =~ /^\<\=([0-9]+)$/ ) {
-				$equality = '<=';
-				$number   = $1;
-			} elsif ( $token =~ /^\<([0-9]+)$/ ) {
-				$equality = '<';
-				$number   = $1;
-			} elsif ( $token =~ /^\>\=([0-9]+)$/ ) {
-				$equality = '>=';
-				$number   = $1;
-			} elsif ( $token =~ /^\>([0-9]+)$/ ) {
-				$equality = '>';
-				$number   = $1;
-			} elsif ( $token =~ /^\!([0-9]+)$/ ) {
-				$equality = '!=';
-				$number   = $1;
-			} else {
-				die( '"' . $token . '" does not appear to be a valid item for a port search' );
-			}
+			my ( $equality, $number ) = _parse_comparison($token)
+				or die( '"' . $token . '" does not appear to be a valid item for a port search' );
 
 			if ( $equality eq '!=' ) {
 				push(
@@ -2553,29 +2533,12 @@ sub search {
 
 				my ( @cvss_terms, @cvss_binds );
 				for my $value (@cvss_values) {
-					$value =~ s/[\ \t]//g;
-
-					my $equality;
-					my $number;
-					if ( $value =~ /^([0-9]+(?:\.[0-9]+)?)$/ ) {
-						( $equality, $number ) = ( '=', $1 );
-					} elsif ( $value =~ /^\<\=([0-9]+(?:\.[0-9]+)?)$/ ) {
-						( $equality, $number ) = ( '<=', $1 );
-					} elsif ( $value =~ /^\<([0-9]+(?:\.[0-9]+)?)$/ ) {
-						( $equality, $number ) = ( '<', $1 );
-					} elsif ( $value =~ /^\>\=([0-9]+(?:\.[0-9]+)?)$/ ) {
-						( $equality, $number ) = ( '>=', $1 );
-					} elsif ( $value =~ /^\>([0-9]+(?:\.[0-9]+)?)$/ ) {
-						( $equality, $number ) = ( '>', $1 );
-					} elsif ( $value =~ /^\!([0-9]+(?:\.[0-9]+)?)$/ ) {
-						( $equality, $number ) = ( '!=', $1 );
-					} else {
-						die(      '"'
-								. $value
-								. '" does not appear to be a valid item for a numeric search for shodan_'
-								. $side
-								. '_cvss' );
-					}
+					my ( $equality, $number ) = _parse_comparison( $value, 1 )
+						or die( '"'
+							. $value
+							. '" does not appear to be a valid item for a numeric search for shodan_'
+							. $side
+							. '_cvss' );
 					push( @cvss_terms, '(' . $shodan_max_cvss . ') ' . $equality . ' ?' );
 					push( @cvss_binds, $number );
 				} ## end for my $value (@cvss_values)
@@ -4846,10 +4809,12 @@ sub shodan_cache_search {
 		'port',
 		sub {
 			my $value = shift;
-			$value =~ s/[\ \t]//g;
-			my ( $comparison, $number ) = $value =~ /\A(<=|>=|<|>|)([0-9]+)\z/
-				or die( '"' . $value . '" for port is not a port number, optionally led by <, <=, >, or >=' );
-			$comparison = '=' if $comparison eq '';
+			my ( $comparison, $number ) = _parse_comparison($value);
+
+			# the '!' of a negated value is already off, so this would be a second
+			if ( !defined($comparison) || $comparison eq '!=' ) {
+				die( '"' . $value . '" for port is not a port number, optionally led by <, <=, >, or >=' );
+			}
 			return ( 'exists (select 1 from unnest(ports) as port where port ' . $comparison . ' ?)', $number );
 		}
 	);
@@ -4858,10 +4823,12 @@ sub shodan_cache_search {
 		'max_cvss',
 		sub {
 			my $value = shift;
-			$value =~ s/[\ \t]//g;
-			my ( $comparison, $number ) = $value =~ /\A(<=|>=|<|>|)([0-9]+(?:\.[0-9]+)?)\z/
-				or die( '"' . $value . '" for max_cvss is not a score, optionally led by <, <=, >, or >=' );
-			$comparison = '=' if $comparison eq '';
+			my ( $comparison, $number ) = _parse_comparison( $value, 1 );
+
+			# as with port, a '!' here would be a second one
+			if ( !defined($comparison) || $comparison eq '!=' ) {
+				die( '"' . $value . '" for max_cvss is not a score, optionally led by <, <=, >, or >=' );
+			}
 
 			# a row with no score anywhere compares as SQL NULL, which must
 			# read as "does not match" rather than poison the clause
