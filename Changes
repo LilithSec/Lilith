@@ -132,6 +132,8 @@ Revision history for Lilith
 		 - Add prune(), lilith prune, and the prune_days setting for
 		   deleting alerts older than N days, default 30. rc/ has a
 		   daily cron.d entry and systemd timer for it.
+		 - Add db_size() and lilith db_size, showing the rows and size
+		   on disk of each table.
 
 3.0.0	2026-06-25/01:00
 		 - use DBIx::Class::Migration

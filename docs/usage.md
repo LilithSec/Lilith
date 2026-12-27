@@ -348,6 +348,37 @@ growing for a long time is slow but does not lock them for its whole length.
 Run that one by hand before putting it on a timer. Ready made systemd units
 and a cron.d entry ship under `rc/`; see [install](install.md#the-prune-timer).
 
+### db_size
+
+Show how much space each table takes, largest first, and the size of the
+whole database. It changes nothing.
+
+```shell
+# sizes, with estimated row counts
+lilith db_size
+
+# count the rows for real
+lilith db_size --exact
+
+# the same as JSON, with sizes in bytes
+lilith db_size --output json --pretty
+```
+
+| option      | what                                                          |
+|-------------|----------------------------------------------------------------|
+| `--exact`   | Count the rows instead of using PostgreSQL's estimate. Reads every table through, so it is slow on large ones. |
+
+The estimate dates from the last time PostgreSQL vacuumed or analyzed the
+table. One that has rows but has had neither shows as `unknown`, or `null` in
+JSON. Data includes the large `raw` values PostgreSQL stores out of line. The
+database size also counts PostgreSQL's own catalogs, so it is more than the
+tables add up to.
+
+Sizes usually stay the same after `lilith prune`. Deleted rows become dead
+rows, and vacuuming those frees the space for new alerts but seldom returns it
+to the OS. `VACUUM FULL` does return it, but locks the table while it runs and
+needs room for a second copy of it.
+
 ### And the rest
 
 | command                     | what                                              |

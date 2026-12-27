@@ -5220,6 +5220,106 @@ sub prune {
 	return { cutoff => $cutoff, tables => \%removed };
 } ## end sub prune
 
+=head2 db_size
+
+Reports how much space each table takes, and the database as a whole. Backs
+C<lilith db_size>. Reads only.
+
+Covers every table on the connection's search path, so the migration
+bookkeeping table is listed along with Lilith's own.
+
+Takes:
+
+- C<exact> :: when true, count the rows of each table. That reads every table
+  through, so it is slow on large ones. Default is PostgreSQL's estimate, which
+  is as of the last vacuum or analyze.
+
+Returns a hash ref:
+
+    {
+      database_bytes => 5368709120,    # includes the system catalogs
+      exact          => 0,             # 1 when the rows were counted
+      tables         => [              # largest total first
+        {
+          name        => 'suricata_alerts',
+          rows        => 1204331,      # undef when there is no estimate yet
+          dead_rows   => 5120,         # always an estimate
+          table_bytes => 4194304000,   # with TOAST, where large raw values go
+          index_bytes => 734003200,
+          total_bytes => 4928307200,
+        },
+        ...
+      ],
+    }
+
+Dead rows are deleted or replaced ones whose space has not been reclaimed yet.
+
+Dies if the database cannot be reached, or with C<exact> if a table may not be
+read.
+
+    my $sizes = $lilith->db_size;
+    print $sizes->{tables}[0]{name} . " is the largest table\n";
+
+=cut
+
+sub db_size {
+	my ( $self, %opts ) = @_;
+
+	my $dbh = $self->_escalation_dbh;
+
+	# An empty file means no rows whatever the estimate says. Otherwise a
+	# negative reltuples, or no pages as of the last vacuum or analyze, means
+	# there is no estimate to go by: PostgreSQL 14 and up use the former for a
+	# table never looked at, older versions the latter.
+	my $tables = $dbh->selectall_arrayref(
+		q{select c.relname as name,
+		         c.oid::regclass::text as quoted_name,
+		         case when pg_relation_size(c.oid) = 0 then 0
+		              when c.reltuples < 0 or c.relpages = 0 then null
+		              else c.reltuples::bigint
+		         end as estimated_rows,
+		         pg_stat_get_dead_tuples(c.oid) as dead_rows,
+		         pg_table_size(c.oid) as table_bytes,
+		         pg_indexes_size(c.oid) as index_bytes,
+		         pg_total_relation_size(c.oid) as total_bytes
+		  from pg_class c
+		  join pg_namespace n on n.oid = c.relnamespace
+		  where c.relkind = 'r'
+		    and pg_table_is_visible(c.oid)
+		    and n.nspname not in ( 'pg_catalog', 'information_schema' )
+		  order by total_bytes desc, name;},
+		{ Slice => {} }
+	);
+
+	my @sizes;
+	for my $table ( @{$tables} ) {
+		my $rows = $table->{estimated_rows};
+		if ( $opts{exact} ) {
+			($rows) = $dbh->selectrow_array( 'select count(*) from ' . $table->{quoted_name} . ';' );
+		}
+
+		push(
+			@sizes,
+			{
+				name        => $table->{name},
+				rows        => ( defined $rows ? $rows + 0 : undef ),
+				dead_rows   => $table->{dead_rows} + 0,
+				table_bytes => $table->{table_bytes} + 0,
+				index_bytes => $table->{index_bytes} + 0,
+				total_bytes => $table->{total_bytes} + 0,
+			}
+		);
+	} ## end for my $table ( @{$tables} )
+
+	my ($database_bytes) = $dbh->selectrow_array('select pg_database_size( current_database() );');
+
+	return {
+		database_bytes => $database_bytes + 0,
+		exact          => ( $opts{exact} ? 1 : 0 ),
+		tables         => \@sizes,
+	};
+} ## end sub db_size
+
 =head1 AUTHOR
 
 Zane C. Bowers-Hadley, C<< <vvelox at vvelox.net> >>
