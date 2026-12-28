@@ -419,6 +419,7 @@ it runs and needs room for a second copy of it.
 | `class_map`                 | Table of classification long name to the short name used in search results. |
 | `get_short_class_snmp_list` | The shortened class names as used for SNMP.       |
 | `dump_self`                 | Initiate Lilith and dump it via Data::Dumper.     |
+| `shodan_cache_stats`        | How much the Shodan cache holds, how fresh it is, and what is most common in it. |
 
 ## The web frontend
 

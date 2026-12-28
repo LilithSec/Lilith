@@ -64,9 +64,7 @@ sub execute {
 
 	my $stats = $lilith->shodan_cache_stats( ttl => $ttl );
 
-	# The most common values of each facet the schema supports. shodan_cache_values
-	# dies naming a column an older schema lacks; that is caught so the stats still
-	# print, just without that facet.
+	# The most common values of each of these.
 	my @facets = (
 		[ tag     => 'tags' ],
 		[ product => 'products' ],
@@ -77,8 +75,8 @@ sub execute {
 	my %top_values;
 	if ( $top > 0 ) {
 		for my $facet (@facets) {
-			my $rows = eval { $lilith->shodan_cache_values( column => $facet->[0], limit => $top ); };
-			$top_values{ $facet->[0] } = $rows if ref $rows eq 'ARRAY' && @{$rows};
+			my $rows = $lilith->shodan_cache_values( column => $facet->[0], limit => $top );
+			$top_values{ $facet->[0] } = $rows if @{$rows};
 		}
 	}
 

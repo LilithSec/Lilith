@@ -68,11 +68,9 @@ prune the entries that have since expired.
 The response is stored as it arrived rather than in the form the modal renders,
 so that changing how it is rendered does not strand every cached row on the old
 shape. The columns beside it -- ports, tags, cpes, vulns, max_cvss, hostnames,
-last_update, and (schema version 17) os, org, isp, and asn -- are the queryable
-projection of that response and are passed in already worked out, since the
-caller has just normalized it and would only be doing the same work twice. The
-version-17 four are written only where the schema has them, so this keeps
-working against a database still on 15 or 16.
+last_update, os, org, isp, and asn -- are the queryable projection of that
+response and are passed in already worked out, since the caller has just
+normalized it and would only be doing the same work twice.
 
 Takes:
 
@@ -439,8 +437,7 @@ Filters:
 - C<port> :: a port on the row's open-port list. Takes C<E<lt>>, C<E<lt>=>,
   C<E<gt>>, and C<E<gt>=> as well, matching a row with any port in that range.
 - C<os> / C<org> / C<isp> / C<asn> :: LIKE against the column, NULL reading
-  as ''. Schema version 17 columns; filtering on them against an older
-  schema dies naming that.
+  as ''.
 - C<found> :: C<known> (Shodan has the host) or C<unknown> (crawled the
   address, nothing there).
 - C<source> :: which tier wrote the row, C<api> or C<internetdb>.
@@ -465,10 +462,9 @@ Returns an array ref of hash refs, one per row: C<ip> (netmask stripped),
 C<source>, C<found>, C<fetched> and C<last_update> as second-precision
 strings, C<ports>, C<tags>, C<cpes>, C<vulns>, C<hostnames>, and
 C<port_products> (the C<'PORT product version'> strings
-L<Lilith::Shodan/port_product_map> reads) as array refs, C<max_cvss>, and --
-where the schema has them -- C<os>, C<org>, C<isp>, and C<asn>. Dies on a
-filter value it cannot use, naming the filter, or if the database cannot be
-reached.
+L<Lilith::Shodan/port_product_map> reads) as array refs, C<max_cvss>, C<os>,
+C<org>, C<isp>, and C<asn>. Dies on a filter value it cannot use, naming the
+filter, or if the database cannot be reached.
 
     my $rows = $lilith->shodan_cache_search(
         tag      => ['honeypot'],
@@ -707,10 +703,7 @@ Takes:
   C<shodan_cache_search> takes the filter under: C<tag>, C<port>, C<cve>,
   C<cpe>, C<hostname>, C<callout>, C<cert>, C<html_hash>, C<banner_hash>, or
   C<product> for the array columns (one count per element), or C<source>,
-  C<os>, C<org>, C<isp>, or C<asn> for the scalar ones. C<os>/C<org>/C<isp>/C<asn>
-  are schema version 17 columns, C<callout>/C<cert>/C<html_hash>/C<banner_hash>
-  version 18 ones, and C<product> version 19, each dying naming the schema it
-  needs on an older one.
+  C<os>, C<org>, C<isp>, or C<asn> for the scalar ones.
 - C<fetched_within_minutes> :: count only rows fetched this recently. C<0> or
   unset means the whole table, matching the search's own default, so what is
   offered describes the rows the page is showing.

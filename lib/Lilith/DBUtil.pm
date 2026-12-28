@@ -9,7 +9,6 @@ use Exporter           qw( import );
 
 our @EXPORT_OK = qw(
 	clamped_int
-	column_exists
 	connect_cached_dbh
 	decode_json_text
 	distinct_by_skip_scan
@@ -203,17 +202,6 @@ into an error.
     distinct_by_skip_scan( dbh => $dbh, table => 'suricata_alerts',
         column => 'classification', where => $win, cap => 5000 );
     # 16
-
-=head2 column_exists( $dbh, $table, $column )
-
-Whether a table currently has a column, asked of the catalog: 1 when it does, 0
-when it does not. How the readers cope with a database still on an older schema
-than the code -- a promoted or generated column is probed for rather than
-assumed, so the feature built on it can be withheld instead of erroring.
-
-Answers per call and dies if the catalog cannot be read; whether and how long
-to remember the answer is the caller's business, since each caller has its own
-rules about caching a failure.
 
 =head2 local_networks_frag( $column, $networks )
 
@@ -440,16 +428,6 @@ SQL
 
 	return $in_window + 0;
 } ## end sub distinct_by_skip_scan
-
-sub column_exists {
-	my ( $dbh, $table, $column ) = @_;
-	my ($found) = $dbh->selectrow_array(
-		'SELECT 1 FROM pg_attribute WHERE attrelid = ?::regclass'
-			. ' AND attname = ? AND attnum > 0 AND NOT attisdropped',
-		undef, $table, $column
-	);
-	return $found ? 1 : 0;
-}
 
 # What 'inside your own networks' means when the caller names none: the ranges
 # that cannot appear on the public internet. Deliberately not the whole of

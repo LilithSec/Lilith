@@ -36,11 +36,9 @@ C<go_back_minutes> window (default 1440) and runs a single grouped query,
 leaning on the C<< (column, timestamp) >> indexes so a time-windowed
 C<GROUP BY> range-scans rather than reading the whole table.
 
-The Suricata severity and MITRE fields live in the raw EVE record. From schema
-13 they are also stored generated columns, which is what those queries read
-when the database has them -- digging them out of raw instead means fetching a
-15KB document back per row. A database still on an older schema falls back to
-the expression automatically.
+The Suricata severity and MITRE fields live in the raw EVE record, and are read
+from the generated columns made from it. Digging them out of raw instead would
+mean fetching the whole document back for every row.
 
 Beyond the columns an alert carries, the tables that name an outside host also
 offer B<Shodan enrichment> dimensions: what C<shodan_cache> holds about the
@@ -358,7 +356,7 @@ my %ENRICH_SHAPE = (
 	},
 );
 
-# What the host runs and who it belongs to (schema version 17), as bare
+# What the host runs and who it belongs to, as bare
 # columns: the dimension groups by the value itself rather than by a CASE
 # over it. One appliance OS or one hosting org across many addresses is a
 # fleet's fingerprint, which is the read these are for. The join is the
@@ -552,9 +550,8 @@ sub distinct {
 	my ( $tbl, $tc, $dbh, $where ) = $self->_query_ctx( $type, \%opts );
 	my $colexpr = $self->_col_expr( $type, $col, \%opts );
 
-	# A virtual or enriched column is an expression -- dug out of raw, or read
-	# from the joined shodan_cache -- so there is no column for an index to lead
-	# with and nothing to walk.
+	# An enriched or locality column is an expression, so there is no column for
+	# an index to lead with and nothing to walk.
 	if ( $colexpr eq $col ) {
 		my $walked = $self->_distinct_by_skip_scan( $tbl, $col, $tc, $where );
 		return $walked if defined $walked;
@@ -1093,8 +1090,7 @@ sub _enrich_for {
 #
 # The join goes through a subquery that renames every column it takes to
 # <alias>_<column>, so nothing it brings into scope can collide with a column of
-# the alert table -- raw is in both, and an unqualified reference to it (which
-# is what a pre-schema-13 virtual dimension is) would otherwise be ambiguous.
+# the alert table, such as raw, which is in both.
 # The alias carries the side, so the source and destination joins cannot collide
 # with each other either.
 #
@@ -1175,7 +1171,7 @@ sub _order_expr {
 	}
 
 	return undef unless $VIRTUAL{$type} && $VIRTUAL{$type}{$col} && $VIRTUAL{$type}{$col}{order};
-	return $VIRTUAL{$type}{$col}{order}->( $self->_virtual_base( $type, $col ) );
+	return $VIRTUAL{$type}{$col}{order}->( $VIRTUAL{$type}{$col}{column} );
 } ## end sub _order_expr
 
 # The SQL aggregate a measure resolves to (count(*) by default). expr/col come
@@ -1207,36 +1203,10 @@ sub _measure_expr {
 	);
 }
 
-# What a virtual dimension is read from: the generated column when the database
-# has one, otherwise the expression that digs it out of raw.
-#
-# Schema 13 promoted the Suricata severity and MITRE annotations into stored
-# generated columns, because reading them from raw is far more expensive than it
-# looks. raw averages around 15KB on a real store and is held out of line, so
-# every read of a one character severity fetches the whole document back. Over
-# thirty days that measured 11.5 seconds against 90 milliseconds for an ordinary
-# column, and an index on the expression does not help: Postgres will use one to
-# filter by a value but will not hand the value back to satisfy a grouping.
-#
-# Args:
-#
-#   - $type :: the short table type, already through _table.
-#   - $col :: the virtual dimension name, already through _dimension. The
-#     caller has established it is in %VIRTUAL.
-#
-# Returns: the generated column's name, as a string.
-#
-#     $self->_virtual_base( 'suricata', 'severity' );    # 'severity'
-sub _virtual_base {
-	my ( $self, $type, $col ) = @_;
-
-	return $VIRTUAL{$type}{$col}{column};
-}
-
-# The raw SQL reference for an already-validated column: a virtual column's grouping
-# expression, an enrichment or locality column's, or the bare column name. This
-# is what null checks, distinct, and the timeseries top-groups subquery
-# reference.
+# The raw SQL reference for an already-validated column: an enrichment or locality
+# column's expression, a virtual column's generated column, or the bare column
+# name. This is what null checks, distinct, and the timeseries top-groups
+# subquery reference.
 #
 # Args:
 #
@@ -1247,12 +1217,13 @@ sub _virtual_base {
 #     local_networks). Unread for everything else.
 #
 # Returns: the SQL to group and filter by, as a string. A real column comes
-# back as its own name; a virtual, enrichment, or locality one comes back as
-# the expression it stands for, parenthesised by whoever needs it. Anything but
-# a real column assumes the FROM clause _from_frag built for the same column.
+# back as its own name and a virtual one as its generated column; an enrichment
+# or locality one comes back as the expression it stands for, parenthesised by
+# whoever needs it. An enrichment one assumes the FROM clause _from_frag built
+# for the same column.
 #
 #     $self->_col_expr( 'suricata', 'src_ip' );          # 'src_ip'
-#     $self->_col_expr( 'suricata', 'severity' );        # "raw->'alert'->>'severity'"
+#     $self->_col_expr( 'suricata', 'severity' );        # 'severity'
 #     $self->_col_expr( 'suricata', 'shodan_src_tag' );  # 'shodan_src_val.v'
 sub _col_expr {
 	my ( $self, $type, $col, $opts ) = @_;
@@ -1262,7 +1233,7 @@ sub _col_expr {
 	if ( $LOCALITY{$col} ) {
 		return ( _locality_exprs( $LOCALITY{$col}, $opts ) )[0];
 	}
-	return $self->_virtual_base( $type, $col ) if $VIRTUAL{$type} && $VIRTUAL{$type}{$col};
+	return $VIRTUAL{$type}{$col}{column} if $VIRTUAL{$type} && $VIRTUAL{$type}{$col};
 	return $col;
 } ## end sub _col_expr
 
@@ -1294,7 +1265,7 @@ sub _value_expr {
 		return $self->_col_expr( $type, $col, $opts );
 	}
 	if ( $VIRTUAL{$type} && $VIRTUAL{$type}{$col} ) {
-		my $base = $self->_virtual_base( $type, $col );
+		my $base = $VIRTUAL{$type}{$col}{column};
 		my $v    = $VIRTUAL{$type}{$col};
 		return $v->{label} ? $v->{label}->($base) : '(' . $base . ')';
 	}
@@ -1315,8 +1286,9 @@ sub _value_expr {
 # Args:
 #
 #   - $tbl :: the real table name.
-#   - $col :: the column to count. A real column only -- a virtual one is an
-#     expression with no index to lead with, which the caller checks.
+#   - $col :: the column to count. A real column only -- an enriched or
+#     locality one is an expression with no index to lead with, which the
+#     caller checks.
 #   - $tc :: the column the window is on.
 #   - $where :: the window fragment plus any exclusion, already rendered with
 #     quoted literals so it can be spliced into the subquery as-is.

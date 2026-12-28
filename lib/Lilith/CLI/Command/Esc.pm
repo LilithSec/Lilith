@@ -26,7 +26,7 @@ sub opt_spec {
 		[ 'id=s',   'the row ID of the event to escalate' ],
 		[ 'to=s',   'comma separated escalation target IDs or names' ],
 		[ 'note=s', 'an optional note to record with the escalation' ],
-		[ 'by=s',   'who requested the escalation' ],
+		[ 'by=s',   'who requested the escalation; default the current user' ],
 		$class->output_opt_spec,
 	);
 } ## end sub opt_spec

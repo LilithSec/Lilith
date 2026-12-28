@@ -25,8 +25,8 @@ sub opt_spec {
 	return (
 		[ 'name=s',     'the name for the new rule', { required => 1 } ],
 		[ 'rule=s',     'the rule as a JSON object, or @file' ],
-		[ 'tables=s',   'comma separated alert tables the rule applies to' ],
-		[ 'priority=s', 'evaluation order, lower first' ],
+		[ 'tables=s',   'comma separated alert tables the rule applies to; default suricata,sagan,cape' ],
+		[ 'priority=s', 'evaluation order, lower first; default 100' ],
 		[ 'stop',       'set stop_on_match' ],
 		[ 'desc=s',     'an optional description' ],
 		[ 'disable',    'create the rule disabled' ],

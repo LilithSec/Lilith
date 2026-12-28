@@ -409,10 +409,9 @@ sub ipinfo {
 #
 # Wraps Lilith::shodan_cache_get with the two things the controller owns: the
 # config that decides whether the cache is consulted at all, and the promise
-# that a cache problem never costs the modal. A database that cannot be reached,
-# or one still on a schema without the table, degrades to doing the lookup live
-# -- logged, since either is a misconfiguration worth seeing, but not fatal to a
-# request whose other three sections are fine.
+# that a cache problem never costs the modal. A database that cannot be reached
+# degrades to doing the lookup live -- logged, since that is worth seeing, but not
+# fatal to a request whose other three sections are fine.
 #
 # Args:
 #

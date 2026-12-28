@@ -24,10 +24,10 @@ sub abstract { 'evaluate the auto escalation rules against recent alerts' }
 sub opt_spec {
 	my ($class) = @_;
 	return (
-		[ 'tables=s', 'comma separated alert tables to scan' ],
-		[ 'm=s',      'how far back to look, in minutes', { default => 5 } ],
+		[ 'tables=s', 'comma separated alert tables to scan; default all' ],
+		[ 'm=s',      'how far back to look, in minutes; default 5', { default => 5 } ],
 		[ 'dry-run',  'report what would be escalated without sending' ],
-		[ 'by=s',     'who requested each escalation', { default => 'auto' } ],
+		[ 'by=s',     'who requested each escalation; default auto', { default => 'auto' } ],
 		$class->output_opt_spec,
 	);
 } ## end sub opt_spec
