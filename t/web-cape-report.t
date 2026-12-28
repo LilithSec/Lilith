@@ -107,7 +107,16 @@ make_app( $config . "web_url = \"https://cape.example.com/\"\n" )
 
 $t->get_ok('/event/cape/1')
 	->status_is(200)
-	->element_exists( '#cape-results #cape-report-links', 'the page has a place for the ways to see it' )
-	->element_exists( '#cape-results #cape-report',       '... and for the report itself' );
+	->element_exists( '#cape-results #cape-results-body',   'the page has a place for the results' )
+	->element_exists( '#cape-results #cape-results-status', '... and for how many screenshots there are' );
+
+$t->get_ok('/event/cape/1/cape_results?html=1')
+	->status_is(200)
+	->content_type_like( qr{^text/html}, 'what goes there is HTML' )
+	->element_exists('#cape-report-btn')
+	->element_exists( 'a[href="/event/cape/1/cape_result/reports/report.html"]', 'it has a link to the report' )
+	->element_exists( '#cape-report iframe[sandbox]',                            '... and a sandboxed place for it' )
+	->element_exists_not( '#cape-report iframe[src]',             '... which does not fetch it until asked' )
+	->element_exists_not( 'iframe[sandbox~="allow-same-origin"]', '... nor have it as being from Lilith' );
 
 done_testing;

@@ -1,0 +1,8 @@
+% # How escalating an event went, shown in the Escalate modal. Expects $info, what
+% # /api/escalation/escalate sends as JSON.
+% for my $result (@{ $info->{results} || [] }) {
+<div>
+  %= include 'event/_escalation_status', status => $result->{status}
+  <span class="ms-1"><%= $result->{target_name} || "target #$result->{target_id}" %><%= $result->{error} ? " — $result->{error}" : '' %></span>
+</div>
+% }

@@ -1,0 +1,63 @@
+% # What CAPE has for an event. Expects $info, what /event/cape/<id>/cape_results
+% # sends as JSON. data-status is what the card has in its header.
+% use Scalar::Util qw(looks_like_number);
+% my $number = sub { return looks_like_number( $_[0] ) ? $_[0] : 0 };
+% my $lite   = $info->{lite} || {};
+% my $score  = $lite->{malscore};
+% my @shots  = @{ $info->{shots} || [] };
+% # the most severe first
+% my @signatures = sort { $number->( $b->{severity} ) <=> $number->( $a->{severity} ) }
+%   grep { ref $_ eq 'HASH' } ref $lite->{signatures} eq 'ARRAY' ? @{ $lite->{signatures} } : ();
+% # Files come back through Lilith, so the results key is not in a browser URL.
+% my $files      = "/event/cape/$id/cape_result";
+% my $report_url = "$files/reports/report.html";
+<div data-status="<%= @shots %> screenshot<%= @shots == 1 ? '' : 's' %>">
+  % if (defined $score) {
+  <div class="mb-2">
+    <span class="text-muted small me-1">malscore</span><span class="badge <%= $number->($score) >= 8 ? 'bg-danger' : $number->($score) >= 4 ? 'bg-warning text-dark' : 'bg-secondary' %>"><%= $score %></span>
+  </div>
+  % }
+  % if (@signatures) {
+  <div class="table-responsive mb-2">
+    <table class="table table-dark table-sm table-bordered mb-0">
+      <thead class="table-secondary">
+        <tr><th style="width:60px">sev</th><th style="width:220px">name</th><th>description</th></tr>
+      </thead>
+      <tbody>
+        % for my $signature (@signatures) {
+        <tr>
+          <td class="font-monospace"><%= $signature->{severity} %></td>
+          <td class="font-monospace"><%= $signature->{name} %></td>
+          <td><%= $signature->{description} %></td>
+        </tr>
+        % }
+      </tbody>
+    </table>
+  </div>
+  % }
+  <div class="d-flex flex-wrap gap-2">
+    % if ($info->{report_available}) {
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="cape-report-btn">Show report</button>
+    <a class="btn btn-sm btn-outline-secondary" href="<%= $report_url %>" target="_blank" rel="noopener">Open detonation report ↗</a>
+    % }
+    % if ($info->{web_report_url}) {
+    <a class="btn btn-sm btn-outline-secondary" href="<%= $info->{web_report_url} %>" target="_blank" rel="noopener">Open full CAPE report ↗</a>
+    % }
+  </div>
+  % if ($info->{report_available}) {
+  % # The button sets the src. The sandbox is also in the headers it is sent with,
+  % # see cape_result. The padding keeps the resize handle clear of the iframe.
+  <div id="cape-report" class="mt-2 pb-3" style="display:none; height:80vh; resize:vertical; overflow:hidden">
+    <iframe class="w-100 h-100 border border-secondary rounded" title="CAPE detonation report"
+            sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" data-src="<%= $report_url %>"></iframe>
+  </div>
+  % }
+  <div class="d-flex flex-wrap gap-2 mt-2">
+    % for my $shot (@shots) {
+    <a href="<%= "$files/$shot" %>" target="_blank" rel="noopener"><img src="<%= "$files/$shot" %>" loading="lazy" class="rounded border border-secondary" style="max-height:160px" alt="<%= $shot %>"></a>
+    % }
+    % if (!@shots) {
+    <span class="text-muted small">No screenshots.</span>
+    % }
+  </div>
+</div>

@@ -3,18 +3,13 @@
  *
  * The server renders what goes in it, from share/templates/lookup/. This only
  * checks the navbar inputs, fetches the result and puts it in the one popup.
+ *
+ * Requires lilith-util.js.
  */
 (function () {
   var IP_PATTERN   = /^[0-9a-fA-F:.]+$/;
   var NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
-
-  // Fetch rendered HTML. Rejects with the server's error for anything else.
-  function getHTML(url) {
-    return fetch(url).then(function (response) {
-      if (response.ok) { return response.text(); }
-      return response.json().then(function (data) { throw new Error(data.error); });
-    });
-  }
+  var fetchHTML    = window.LilithUtil.fetchHTML;
 
   document.addEventListener('DOMContentLoaded', function () {
     var modalEl = document.getElementById('lookup-modal');
@@ -32,12 +27,12 @@
       titleEl.textContent = title;
       bodyEl.textContent  = 'Loading…';
       modal.show();
-      getHTML('/api/' + path + '?' + query).then(function (html) {
+      fetchHTML('/api/' + path + '?' + query).then(function (html) {
         if (request !== latest) { return; }
         bodyEl.innerHTML = html;
         var neighborhoodEl = bodyEl.querySelector('[data-neighborhood]');
         if (neighborhoodEl) {
-          getHTML('/api/shodan/neighborhood/' + encodeURIComponent(neighborhoodEl.dataset.neighborhood) + '?html=1')
+          fetchHTML('/api/shodan/neighborhood/' + encodeURIComponent(neighborhoodEl.dataset.neighborhood) + '?html=1')
             .then(function (neighborhood) { neighborhoodEl.innerHTML = neighborhood; })
             .catch(function () { /* extra detail, so a failure just leaves it out */ });
         }

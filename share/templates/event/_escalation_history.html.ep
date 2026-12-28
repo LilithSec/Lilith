@@ -1,0 +1,38 @@
+% # The escalations of an event. Expects $info, what /api/escalation/history sends
+% # as JSON. data-status is what the card has in its header.
+% use JSON ();
+% my @escalations = @{ $info->{escalations} };
+<div class="table-responsive" data-status="<%= @escalations %> escalation<%= @escalations == 1 ? '' : 's' %>">
+  % if (!@escalations) {
+  <span class="text-muted small">This event has not been escalated.</span>
+  % } else {
+  <table class="table table-dark table-sm table-bordered mb-0">
+    <thead class="table-secondary">
+      <tr><th>Time</th><th>Target</th><th>Status</th><th>Requested By</th><th>Note</th><th>Error</th><th>Raw</th></tr>
+    </thead>
+    <tbody>
+      % for my $escalation (@escalations) {
+      %   my $raw = $escalation->{raw};
+      %   $raw = JSON->new->pretty->canonical->encode($raw) if ref $raw;
+      <tr>
+        <td><%= $escalation->{timestamp} %></td>
+        % # the name is from when it was sent, so one with out an id has since been deleted
+        <td><%= $escalation->{target_name} || '(unknown target)' %><%= $escalation->{target_name} && !$escalation->{target_id} ? ' (deleted)' : '' %></td>
+        <td><%= include 'event/_escalation_status', status => $escalation->{status} %></td>
+        <td><%= $escalation->{requested_by} %></td>
+        <td><%= $escalation->{note} %></td>
+        <td class="text-warning small"><%= $escalation->{error} %></td>
+        <td>
+          % if ($raw) {
+          <details>
+            <summary class="text-muted small">raw</summary>
+            <pre class="small mb-0" style="white-space:pre-wrap; max-height:300px; overflow-y:auto"><%= $raw %></pre>
+          </details>
+          % }
+        </td>
+      </tr>
+      % }
+    </tbody>
+  </table>
+  % }
+</div>

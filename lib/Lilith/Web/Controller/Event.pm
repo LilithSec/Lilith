@@ -752,7 +752,8 @@ sub _results_ua {
 For a cape event, fetches the list of that task's detonation results from the
 matching nergal C<< /results/<task_id> >> endpoint and returns a JSON summary:
 the screenshot paths, whether the report/summary html exist, and the parsed
-C<reports/lite.json> (for the malscore + signatures info card). The upstream
+C<reports/lite.json> (for the malscore + signatures info card), or with the
+C<html> param set, the HTML the event page shows of that. The upstream
 calls are blocking, so they run in a subprocess to keep the event loop
 responsive, mirroring the Virani lookups in L<Lilith::Web::Controller::Api>.
 
@@ -815,7 +816,7 @@ sub cape_results {
 					502 );
 			}
 			$result->{web_report_url} = $web_report_url if defined $web_report_url;
-			return $self->render( json => $result );
+			return $self->render_json_or_html( 'event/_cape_results', $result );
 		},
 	);
 

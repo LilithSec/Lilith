@@ -56,15 +56,6 @@
     return cellEl;
   }
 
-  // The sent/failed/pending badge used by the escalation views.
-  function statusBadge(status) {
-    var badgeClass = { sent: 'bg-success', failed: 'bg-danger', pending: 'bg-secondary' }[status] || 'bg-secondary';
-    var badgeEl = document.createElement('span');
-    badgeEl.className = 'badge ' + badgeClass;
-    badgeEl.textContent = status;
-    return badgeEl;
-  }
-
   // The inline "saved / failed" line above the management tables.
   function showStatus(statusEl, message, succeeded) {
     if (!statusEl) { return; }
@@ -90,11 +81,19 @@
   }
 
   // Response -> its parsed body, throwing the server's error message on a
-  // non-2xx. Shared by getJSON and postJSON.
+  // non-2xx. Shared by fetchHTML, getJSON, and postJSON.
   function throwOnError(response) {
     return response.json().then(function (data) {
       if (!response.ok) { throw new Error(data && data.error ? data.error : ('HTTP ' + response.status)); }
       return data;
+    });
+  }
+
+  // Fetch HTML the server rendered, rejecting with the server's error message,
+  // which is JSON, on a non-2xx. options is as for fetch, and optional.
+  function fetchHTML(url, options) {
+    return fetch(url, options).then(function (response) {
+      return response.ok ? response.text() : throwOnError(response);
     });
   }
 
@@ -154,8 +153,9 @@
   window.LilithUtil = {
     pad2: pad2, fmtTime: fmtTime, fmtSize: fmtSize, fmtNum: fmtNum, flagFor: flagFor,
     cell: cell,
-    statusBadge: statusBadge, showStatus: showStatus,
-    getJSON: getJSON, postJSON: postJSON, unwrap: unwrap, postResult: postResult,
+    showStatus: showStatus,
+    jsonPost: jsonPost, fetchHTML: fetchHTML, getJSON: getJSON,
+    postJSON: postJSON, unwrap: unwrap, postResult: postResult,
     findById: findById, findBy: findBy,
     downloadBlob: downloadBlob, downloadBase64: downloadBase64
   };

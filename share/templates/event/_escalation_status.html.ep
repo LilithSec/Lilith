@@ -1,0 +1,3 @@
+% # The badge for how an escalation went. Expects $status, which is sent, failed,
+% # or pending.
+<span class="badge <%= { sent => 'bg-success', failed => 'bg-danger' }->{ $status // '' } // 'bg-secondary' %>"><%= $status %></span>

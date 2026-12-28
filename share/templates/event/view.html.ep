@@ -249,23 +249,14 @@
   </div>
 </div>
 
-% # CAPE detonation results: a screenshot gallery and a lite.json info card
-% # (malscore + signatures), loaded asynchronously from the matching nergal
-% # results endpoint. Only rendered when the instance has one configured.
+% # Fetched after the page loads, from event/_cape_results, as it comes from
+% # another box. Only there when the instance has a results endpoint configured.
 % if (stash('cape_results_available')) {
-<div class="card border-secondary mb-3" id="cape-results" data-id="<%= $id %>">
-  <div class="card-header py-1 small text-muted d-flex justify-content-between align-items-center">
-    <span>CAPE Detonation Results</span>
+%= include 'partials/_card', title => 'CAPE Detonation Results', card_id => 'cape-results', body_class => 'p-2', body_id => 'cape-results-body', header_extra => begin
     <span id="cape-results-status" class="text-muted"></span>
-  </div>
-  <div class="p-2">
-    <div id="cape-results-info"></div>
-    <div id="cape-report-links" class="d-flex flex-wrap gap-2"></div>
-    % # the padding keeps the resize handle clear of the iframe put in here
-    <div id="cape-report" class="mt-2 pb-3" style="display:none; height:80vh; resize:vertical; overflow:hidden"></div>
-    <div id="cape-shots" class="d-flex flex-wrap gap-2 mt-2"></div>
-  </div>
-</div>
+% end, body => begin
+    <span class="text-muted small">Loading…</span>
+% end
 % }
 
 % # The protocol card below reads the protocol ($proto_app) and a root hash whose

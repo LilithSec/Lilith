@@ -81,231 +81,45 @@ document.addEventListener('DOMContentLoaded', function() {
   })();
 });
 
-document.addEventListener('DOMContentLoaded', function() {
-  var util = window.LilithUtil;
-  var box = document.getElementById('cape-results');
-  if (!box) { return; }
-  var id       = box.dataset.id;
-  var base     = '/event/cape/' + encodeURIComponent(id);
-  var statusEl = document.getElementById('cape-results-status');
-  var infoEl   = document.getElementById('cape-results-info');
-  var shotsEl  = document.getElementById('cape-shots');
-
-  statusEl.textContent = 'Loading…';
-
-  // Render the malscore + signatures from lite.json as a compact card. The cape
-  // row already carries the hashes/target/malscore, so this focuses on the
-  // signatures, which are not otherwise stored in Lilith.
-  function renderInfo(lite) {
-    if (!lite || typeof lite !== 'object') { return; }
-
-    if (lite.malscore != null) {
-      var score = Number(lite.malscore);
-      var badgeClass = score >= 8 ? 'bg-danger' : score >= 4 ? 'bg-warning text-dark' : 'bg-secondary';
-      var line = document.createElement('div');
-      line.className = 'mb-2';
-      var label = document.createElement('span');
-      label.className = 'text-muted small me-1';
-      label.textContent = 'malscore';
-      var badge = document.createElement('span');
-      badge.className = 'badge ' + badgeClass;
-      badge.textContent = lite.malscore;
-      line.appendChild(label);
-      line.appendChild(badge);
-      infoEl.appendChild(line);
-    }
-
-    var sigs = Array.isArray(lite.signatures) ? lite.signatures.slice() : [];
-    if (sigs.length) {
-      // most severe first; unknown severities sort last
-      sigs.sort(function(a, b) { return (Number(b.severity) || 0) - (Number(a.severity) || 0); });
-      var table = document.createElement('table');
-      table.className = 'table table-dark table-sm table-bordered mb-0';
-      var thead = document.createElement('thead');
-      thead.className = 'table-secondary';
-      thead.innerHTML = '<tr><th style="width:60px">sev</th><th style="width:220px">name</th><th>description</th></tr>';
-      table.appendChild(thead);
-      var tbody = document.createElement('tbody');
-      sigs.forEach(function(sig) {
-        var row = document.createElement('tr');
-        row.appendChild(util.cell(sig.severity, 'font-monospace'));
-        row.appendChild(util.cell(sig.name, 'font-monospace'));
-        row.appendChild(util.cell(sig.description));
-        tbody.appendChild(row);
-      });
-      table.appendChild(tbody);
-      var wrap = document.createElement('div');
-      wrap.className = 'table-responsive mb-2';
-      wrap.appendChild(table);
-      infoEl.appendChild(wrap);
-    }
-  }
-
-  // The ways to see the report. What of it nergal has comes back through Lilith, so
-  // the results key is not in a browser URL, and may be shown here or in a new tab.
-  // With a web_url configured there is a link to it in the CAPEv2 web UI as well.
-  function renderReport(available, webReportUrl) {
-    var linksEl = document.getElementById('cape-report-links');
-
-    function addLink(href, text) {
-      var link = document.createElement('a');
-      link.href = href;
-      link.target = '_blank';
-      link.rel = 'noopener';
-      link.className = 'btn btn-sm btn-outline-secondary';
-      link.textContent = text;
-      linksEl.appendChild(link);
-    }
-
-    if (available) {
-      var reportUrl = base + '/cape_result/reports/report.html';
-      var reportEl  = document.getElementById('cape-report');
-      var button    = document.createElement('button');
-      button.type = 'button';
-      button.className = 'btn btn-sm btn-outline-secondary';
-      button.textContent = 'Show report';
-      button.addEventListener('click', function() {
-        // Only fetched once it is asked for, as it is several megabytes. The
-        // sandbox is also in the headers it is sent with, see cape_result.
-        if (!reportEl.firstChild) {
-          var frame = document.createElement('iframe');
-          frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox');
-          frame.title = 'CAPE detonation report';
-          frame.className = 'w-100 h-100 border border-secondary rounded';
-          frame.src = reportUrl;
-          reportEl.appendChild(frame);
-        }
-        var show = reportEl.style.display === 'none';
-        reportEl.style.display = show ? '' : 'none';
-        button.textContent = show ? 'Hide report' : 'Show report';
-      });
-      linksEl.appendChild(button);
-      addLink(reportUrl, 'Open detonation report ↗');
-    }
-
-    if (webReportUrl) { addLink(webReportUrl, 'Open full CAPE report ↗'); }
-  }
-
-  util.getJSON(base + '/cape_results')
-    .then(function(data) {
-      renderInfo(data.lite);
-      renderReport(data.report_available, data.web_report_url);
-
-      var shots = data.shots || [];
-      statusEl.textContent = shots.length + ' screenshot' + (shots.length === 1 ? '' : 's');
-      shots.forEach(function(shot) {
-        var anchor = document.createElement('a');
-        anchor.href = base + '/cape_result/' + shot;
-        anchor.target = '_blank';
-        anchor.rel = 'noopener';
-        var img = document.createElement('img');
-        img.src = anchor.href;
-        img.loading = 'lazy';
-        img.className = 'rounded border border-secondary';
-        img.style.maxHeight = '160px';
-        img.alt = shot;
-        anchor.appendChild(img);
-        shotsEl.appendChild(anchor);
-      });
-      if (!shots.length) {
-        var none = document.createElement('span');
-        none.className = 'text-muted small';
-        none.textContent = 'No screenshots.';
-        shotsEl.appendChild(none);
-      }
+// Fill in one of the cards the server renders separately. Its body is
+// <prefix>-body and the note in its header, which the HTML has in data-status,
+// is <prefix>-status.
+function loadCard(prefix, url) {
+  var bodyEl = document.getElementById(prefix + '-body');
+  window.LilithUtil.fetchHTML(url + '?html=1')
+    .then(function(html) {
+      bodyEl.innerHTML = html;
+      document.getElementById(prefix + '-status').textContent = bodyEl.querySelector('[data-status]').dataset.status;
     })
     .catch(function(err) {
-      statusEl.textContent = err.message || 'Failed to load results';
+      bodyEl.innerHTML = '<span class="text-warning small"></span>';
+      bodyEl.firstChild.textContent = err.message || 'Failed to load';
     });
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  var cardEl = document.getElementById('cape-results');
+  if (!cardEl) { return; }
+  loadCard('cape-results', '/event/cape/' + encodeURIComponent(EVENT.id) + '/cape_results');
+
+  // The report is several megabytes, so it is only fetched once it is asked for.
+  cardEl.addEventListener('click', function(event) {
+    if (event.target.id !== 'cape-report-btn') { return; }
+    var reportEl = document.getElementById('cape-report');
+    var frame    = reportEl.querySelector('iframe');
+    if (!frame.src) { frame.src = frame.dataset.src; }
+    var show = reportEl.style.display === 'none';
+    reportEl.style.display = show ? '' : 'none';
+    event.target.textContent = show ? 'Hide report' : 'Show report';
+  });
 });
 
 document.addEventListener('DOMContentLoaded', function() {
-  var util     = window.LilithUtil;
+  var util = window.LilithUtil;
   if (!document.getElementById('esc-history-body')) { return; }
-  var escTable = EVENT.table;
-  var escId    = EVENT.id;
-  var statusBadge = util.statusBadge;
 
-  // Escalation history — one row per recorded escalation, with the raw
-  // payload behind an expando.
   function loadHistory() {
-    var body     = document.getElementById('esc-history-body');
-    var statusEl = document.getElementById('esc-history-status');
-    util.getJSON('/api/escalation/history/' + encodeURIComponent(escTable) + '/' + encodeURIComponent(escId))
-      .then(function(data) {
-        var rows = data.escalations || [];
-        statusEl.textContent = rows.length + ' escalation' + (rows.length === 1 ? '' : 's');
-        body.innerHTML = '';
-        if (data.error) {
-          var err = document.createElement('span');
-          err.className = 'text-warning small';
-          err.textContent = data.error;
-          body.appendChild(err);
-          return;
-        }
-        if (!rows.length) {
-          var none = document.createElement('span');
-          none.className = 'text-muted small';
-          none.textContent = 'This event has not been escalated.';
-          body.appendChild(none);
-          return;
-        }
-        var table = document.createElement('table');
-        table.className = 'table table-dark table-sm table-bordered mb-0';
-        var thead = document.createElement('thead');
-        thead.className = 'table-secondary';
-        thead.innerHTML = '<tr><th>Time</th><th>Target</th><th>Status</th><th>Requested By</th>'
-          + '<th>Note</th><th>Error</th><th>Raw</th></tr>';
-        table.appendChild(thead);
-        var tbody = document.createElement('tbody');
-        rows.forEach(function(row) {
-          var rowEl = document.createElement('tr');
-          rowEl.appendChild(util.cell(row.timestamp));
-          // target_name is snapshotted at attempt time; a null target_id
-          // alongside a name means the target has since been deleted
-          var targetLabel = row.target_name || '(unknown target)';
-          if (row.target_name && !row.target_id) { targetLabel += ' (deleted)'; }
-          rowEl.appendChild(util.cell(targetLabel));
-          var statusCell = document.createElement('td');
-          statusCell.appendChild(statusBadge(row.status));
-          rowEl.appendChild(statusCell);
-          rowEl.appendChild(util.cell(row.requested_by));
-          rowEl.appendChild(util.cell(row.note));
-          var errorCell = util.cell(row.error);
-          errorCell.className = row.error ? 'text-warning small' : '';
-          rowEl.appendChild(errorCell);
-          var rawCell = document.createElement('td');
-          if (row.raw) {
-            var details = document.createElement('details');
-            var summary = document.createElement('summary');
-            summary.className = 'text-muted small';
-            summary.textContent = 'raw';
-            var pre = document.createElement('pre');
-            pre.className = 'small mb-0';
-            pre.style.whiteSpace = 'pre-wrap';
-            pre.style.maxHeight = '300px';
-            pre.style.overflowY = 'auto';
-            pre.textContent = JSON.stringify(row.raw, null, 2);
-            details.appendChild(summary);
-            details.appendChild(pre);
-            rawCell.appendChild(details);
-          }
-          rowEl.appendChild(rawCell);
-          tbody.appendChild(rowEl);
-        });
-        table.appendChild(tbody);
-        var wrap = document.createElement('div');
-        wrap.className = 'table-responsive';
-        wrap.appendChild(table);
-        body.appendChild(wrap);
-      })
-      .catch(function(err) {
-        body.innerHTML = '';
-        var errSpan = document.createElement('span');
-        errSpan.className = 'text-warning small';
-        errSpan.textContent = err.message || 'Failed to load escalations';
-        body.appendChild(errSpan);
-      });
+    loadCard('esc-history', '/api/escalation/history/' + encodeURIComponent(EVENT.table) + '/' + encodeURIComponent(EVENT.id));
   }
   loadHistory();
 
@@ -366,31 +180,16 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     var btn = this;
     btn.disabled = true;
-    util.postResult('/api/escalation/escalate', {
-      table:        escTable,
-      id:           escId,
+    util.fetchHTML('/api/escalation/escalate?html=1', util.jsonPost({
+      table:        EVENT.table,
+      id:           EVENT.id,
       target_ids:   ids,
       note:         document.getElementById('esc-note').value,
       requested_by: document.getElementById('esc-requested-by').value
-    })
-      .then(function(res) {
+    }))
+      .then(function(html) {
         btn.disabled = false;
-        if (!res.ok || res.data.error) {
-          errEl.textContent = res.data.error || 'escalation failed';
-          errEl.style.display = '';
-          return;
-        }
-        resultsEl.innerHTML = '';
-        (res.data.results || []).forEach(function(result) {
-          var line = document.createElement('div');
-          line.appendChild(statusBadge(result.status));
-          var text = document.createElement('span');
-          text.className = 'ms-1';
-          text.textContent = ' ' + (result.target_name || ('target #' + result.target_id))
-            + (result.error ? ' — ' + result.error : '');
-          line.appendChild(text);
-          resultsEl.appendChild(line);
-        });
+        resultsEl.innerHTML = html;
         resultsEl.style.display = '';
         loadHistory();
       })

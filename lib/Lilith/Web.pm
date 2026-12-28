@@ -312,6 +312,23 @@ sub startup {
 		}
 	);
 
+	# Render $info as JSON, or when the html param is set, as the HTML of
+	# $template with out the layout, for the web UI to put in a page. The template
+	# gets it as $info. Errors are not sent via this, but as JSON either way.
+	#
+	#     $self->render_json_or_html( 'lookup/mail', $result );
+	$self->helper(
+		render_json_or_html => sub {
+			my ( $controller, $template, $info ) = @_;
+
+			if ( !$controller->param('html') ) {
+				return $controller->render( json => $info );
+			}
+
+			return $controller->render( $template, layout => undef, info => $info );
+		}
+	);
+
 	my $dnstracer_flags = [];
 	if ( ref $toml->{dnstracer_flags} eq 'ARRAY' ) {
 		$dnstracer_flags = $toml->{dnstracer_flags};

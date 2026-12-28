@@ -249,6 +249,7 @@ sub target_test {
 Escalates an event to one or more targets from a JSON body with the
 keys table, id, target_ids, and optionally note and requested_by. The
 blocking sends run in a subprocess so the event loop stays responsive.
+Returns how each went as JSON, or as HTML with the C<html> query param set.
 
 =cut
 
@@ -306,7 +307,7 @@ sub escalate {
 			if ($esc_err) {
 				return $self->render_error($esc_err);
 			}
-			$self->render( json => { results => $results } );
+			$self->render_json_or_html( 'event/_escalate_results', { results => $results } );
 		},
 	);
 	return;
@@ -315,7 +316,7 @@ sub escalate {
 =head2 history
 
 Returns the escalations recorded for an event as JSON, newest first,
-with the raw payload decoded.
+with the raw payload decoded, or as HTML with the C<html> param set.
 
 =cut
 
@@ -345,7 +346,7 @@ sub history {
 		}
 	}
 
-	$self->render( json => { escalations => $escalations } );
+	$self->render_json_or_html( 'event/_escalation_history', { escalations => $escalations } );
 } ## end sub history
 
 # Every escalation target, safe to hand to the browser: each config value the
