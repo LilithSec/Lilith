@@ -108,7 +108,9 @@ for my $zone ( sort keys %offset_of ) {
 		local $ENV{PGTZ} = $zone;
 
 		my $web = Test::Mojo->new('Lilith::Web');
-		$web->app->lilith->_escalation_dbh;
+
+		# the connection is shared, so the one for the last zone has to go
+		$web->app->lilith->_escalation_dbh->disconnect;
 		$web->get_ok('/event/suricata/1')->status_is(200);
 		my $page = $web->tx->res->dom;
 		like( $page->to_string, qr/\Q$offset_of{$zone}\E/, 'the time on the page is in it' );

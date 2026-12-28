@@ -664,6 +664,10 @@ sub _decode_jsonb_hash {
 # mixes up their results. Lilith::DBUtil::connect_cached_dbh passes the same
 # attributes, so within a process the two share the one connection.
 #
+# Do not call this, or anything that does such as search, between a begin_work and
+# its commit. DBI turns AutoCommit back on each time the handle is asked for, which
+# commits what has been done so far. Get the handle first and stick to that.
+#
 # Args: none.
 #
 # Returns: a DBI database handle with RaiseError set, so a failed statement

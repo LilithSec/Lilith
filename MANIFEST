@@ -116,6 +116,7 @@ t/lilith-run-positions.t
 t/lilith-search-bucket.t
 t/lilith-search-class.t
 t/lilith-search-comparisons.t
+t/lilith-search-connection.t
 t/lilith-search-filters.t
 t/lilith-search-negated.t
 t/lilith-search-shodan.t

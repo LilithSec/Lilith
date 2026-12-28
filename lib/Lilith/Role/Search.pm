@@ -509,7 +509,20 @@ sub search {
 		}
 	} ## end foreach my $name ( keys(%Lilith::search_filters) )
 
-	my $schema = Lilith::Schema->connect( $self->{dsn}, $self->{user}, $self->{pass}, );
+	# On the shared connection rather than one of its own.
+	#
+	# unsafe keeps DBIx::Class from putting its own error handler on it, and with
+	# out disable_sth_caching every different search would leave a prepared statement
+	# behind on it. A failure is died of, so DBI need not print it as well, which is
+	# back to normal the next time the handle is asked for.
+	my $schema = Lilith::Schema->connect(
+		sub {
+			my $dbh = $self->_escalation_dbh;
+			$dbh->{PrintError} = 0;
+			return $dbh;
+		},
+		{ unsafe => 1, disable_sth_caching => 1 }
+	);
 
 	# Time window on the type's time column. An explicit start and/or end (any
 	# Time::Piece::Guess-parseable time, e.g. a datetime-local value) gives a
