@@ -110,6 +110,7 @@ t/lilith-new.t
 t/lilith-non-ascii.t
 t/lilith-parse-eve.t
 t/lilith-prune.t
+t/lilith-read-config.t
 t/lilith-receiver.t
 t/lilith-run-logging.t
 t/lilith-run-positions.t

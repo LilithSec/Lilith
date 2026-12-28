@@ -2,8 +2,6 @@ package Lilith::Web;
 
 use Mojo::Base 'Mojolicious';
 use Mojo::File   qw(curfile);
-use TOML::Tiny   qw(from_toml);
-use File::Slurp  qw(read_file);
 use Mojo::IOLoop ();
 use Lilith       ();
 use Scalar::Util qw(weaken);
@@ -63,24 +61,8 @@ defaulting to C</usr/local/etc/lilith.toml>.
 sub startup {
 	my $self = shift;
 
-	my $config_file = $ENV{LILITH_CONFIG} // '/usr/local/etc/lilith.toml';
-
-	die "Config file '$config_file' does not exist\n"
-		unless -f $config_file;
-
-	my $toml_raw = read_file($config_file)
-		or die 'Failed to read "' . $config_file . '"';
-
-	my ( $toml, $err ) = from_toml($toml_raw);
-	die "Error parsing toml '$config_file': $err\n" unless $toml;
-
-	my $lilith = Lilith->new(
-		dsn                        => $toml->{dsn},
-		user                       => $toml->{user},
-		pass                       => $toml->{pass},
-		escalation_type_namespaces =>
-			( ref $toml->{escalation_type_namespaces} eq 'ARRAY' ? $toml->{escalation_type_namespaces} : [] ),
-	);
+	my $toml   = Lilith->read_config;
+	my $lilith = Lilith->new( %{$toml} );
 
 	$self->helper( lilith => sub { $lilith } );
 

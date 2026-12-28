@@ -4,8 +4,6 @@ use strict;
 use warnings;
 use parent 'App::Cmd::Command';
 use Lilith          ();
-use TOML::Tiny      qw( from_toml );
-use File::Slurp     qw( read_file );
 use JSON            ();
 use Text::ANSITable ();
 
@@ -107,19 +105,7 @@ sub config {
 	my $app = $self->app;
 	return $app->{_config} if $app->{_config};
 
-	my $file = $self->app->global_options->config;
-	if ( !-f $file ) {
-		die( '"' . $file . '" does not exist' . "\n" );
-	}
-
-	my $raw = read_file($file) or die( 'Failed to read "' . $file . '"' . "\n" );
-
-	my ( $toml, $err ) = from_toml($raw);
-	unless ($toml) {
-		die "Error parsing toml,'" . $file . "'" . $err;
-	}
-
-	return $app->{_config} = $toml;
+	return $app->{_config} = Lilith->read_config( $app->global_options->config );
 } ## end sub config
 
 sub lilith {
@@ -128,22 +114,7 @@ sub lilith {
 	my $app = $self->app;
 	return $app->{_lilith} if $app->{_lilith};
 
-	my $toml = $self->config;
-
-	return $app->{_lilith} = Lilith->new(
-		dsn                        => $toml->{dsn},
-		user                       => $toml->{user},
-		pass                       => $toml->{pass},
-		debug                      => $self->app->global_options->debug,
-		class_ignore               => $toml->{class_ignore},
-		sid_ignore                 => $toml->{sid_ignore},
-		suricata_class_ignore      => $toml->{suricata_class_ignore},
-		suricata_sid_ignore        => $toml->{suricata_sid_ignore},
-		sagan_class_ignore         => $toml->{sagan_class_ignore},
-		sagan_sid_ignore           => $toml->{sagan_sid_ignore},
-		baphomet_event_ignore      => $toml->{baphomet_event_ignore},
-		escalation_type_namespaces => $toml->{escalation_type_namespaces},
-	);
+	return $app->{_lilith} = Lilith->new( %{ $self->config }, debug => $app->global_options->debug );
 } ## end sub lilith
 
 sub print_json {

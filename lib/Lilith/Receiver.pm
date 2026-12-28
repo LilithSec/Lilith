@@ -1,10 +1,8 @@
 package Lilith::Receiver;
 
 use Mojo::Base 'Mojolicious';
-use Mojo::JSON  qw(encode_json decode_json);
-use TOML::Tiny  qw(from_toml);
-use File::Slurp qw(read_file);
-use Lilith      ();
+use Mojo::JSON qw(encode_json decode_json);
+use Lilith     ();
 
 =head1 NAME
 
@@ -118,21 +116,7 @@ my %FORBIDDEN = map { $_ => 1 } qw( id escalations auto_escalated );
 sub startup {
 	my $self = shift;
 
-	my $config_file = $ENV{LILITH_CONFIG} // '/usr/local/etc/lilith.toml';
-	die "Config file '$config_file' does not exist\n" unless -f $config_file;
-
-	# read_file croaks on real I/O errors itself, so an empty config file is
-	# the only way to land in the die
-	my $toml_raw = read_file($config_file)
-		or die 'Config file "' . $config_file . '" is empty' . "\n";
-	my ( $toml, $err ) = from_toml($toml_raw);
-	die "Error parsing toml '$config_file': $err\n" unless $toml;
-
-	my $lilith = Lilith->new(
-		dsn  => $toml->{dsn},
-		user => $toml->{user},
-		pass => $toml->{pass},
-	);
+	my $lilith = Lilith->new( %{ Lilith->read_config } );
 	$self->helper( lilith => sub { $lilith } );
 
 	my $r = $self->routes;

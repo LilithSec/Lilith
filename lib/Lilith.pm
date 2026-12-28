@@ -5,6 +5,8 @@ use strict;
 use warnings;
 use Sys::Hostname    qw( hostname );
 use DBI              ();
+use File::Slurp      qw( read_file );
+use TOML::Tiny       qw( from_toml );
 use Lilith::Schema   ();
 use Lilith::DBUtil   qw( decode_json_text );
 use Role::Tiny::With qw( with );
@@ -230,37 +232,21 @@ with qw(
 
 =head1 SYNOPSIS
 
-    my $toml_raw = read_file($config_file) or die 'Failed to read "' . $config_file . '"';
-    my ( $toml, $err ) = from_toml($toml_raw);
-    unless ($toml) {
-        die "Error parsing toml,'" . $config_file . "'" . $err;
-    }
+    use Lilith;
 
-     my $lilith=Lilith->new(
-                            dsn=>$toml->{dsn},
-                            user=>$toml->{user},
-                            pass=>$toml->{pass},
-                           );
+    my $config = Lilith->read_config('/usr/local/etc/lilith.toml');
+    my $lilith = Lilith->new( %{$config} );
 
+    # what alerted from or to an address in the last hour
+    my $alerts = $lilith->search(
+        table           => 'suricata',
+        ip              => '192.0.2.10',
+        go_back_minutes => 60,
+    );
 
-     $lilith->create_table(
-                           dsn=>$toml->{dsn},
-                           user=>$toml->{user},
-                           pass=>$toml->{pass},
-                          );
-
-    # EVE instances live under the [eves.*] table, keyed by instance name.
-    my %files;
-    if ( ref( $toml->{eves} ) eq "HASH" ) {
-        foreach my $name ( keys( %{ $toml->{eves} } ) ) {
-                $files{$name} = $toml->{eves}{$name}
-                    if ref( $toml->{eves}{$name} ) eq "HASH";
-        }
-    }
-
-    $lilith->run(
-                files=>\%files,
-               );
+    # Follow the EVE files, storing the alerts in them. The instances are under
+    # [eves.*] in the config, keyed by name. This does not return.
+    $lilith->run( files => $config->{eves} );
 
 =head1 METHODS
 
@@ -399,6 +385,43 @@ sub new {
 
 	return $self;
 } ## end sub new
+
+=head2 read_config
+
+Reads the config file and returns it as a hash ref. A class method, as what it
+returns has everything L</new> takes, along with the settings for everything else.
+
+    my $config = Lilith->read_config('/usr/local/etc/lilith.toml');
+    my $lilith = Lilith->new( %{$config} );
+
+Takes the file to read. The default is the C<LILITH_CONFIG> environment variable, or
+C</usr/local/etc/lilith.toml> if that is not set.
+
+Dies if the file does not exist, can not be read, is empty, or is not valid TOML.
+
+=cut
+
+sub read_config {
+	my ( $class, $file ) = @_;
+
+	if ( !defined($file) ) {
+		$file = $ENV{LILITH_CONFIG} // '/usr/local/etc/lilith.toml';
+	}
+
+	if ( !-f $file ) {
+		die( 'Config file "' . $file . '" does not exist' . "\n" );
+	}
+
+	# read_file dies if it can not read it, so this is only for it being empty
+	my $raw = read_file($file) or die( 'Config file "' . $file . '" is empty' . "\n" );
+
+	my ( $config, $error ) = from_toml($raw);
+	if ( !$config ) {
+		die( 'Error parsing config file "' . $file . '"... ' . $error );
+	}
+
+	return $config;
+} ## end sub read_config
 
 =head2 extend
 
