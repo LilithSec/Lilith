@@ -141,6 +141,7 @@ t/web-event-cards.t
 t/web-event-lookup.t
 t/web-helpers.t
 t/web-logs.t
+t/web-lookup-dns.t
 t/web-lookup-popup.t
 t/web-protocol-details.t
 t/web-referer.t

@@ -13,6 +13,7 @@ Declared in `Makefile.PL`; the load bearing ones are below.
 | `Mojolicious` (>= 9.0)                  | the `mojo_lilith` frontend                      |
 | `JSON`, `TOML::Tiny`                    | EVE decoding and the config file               |
 | `Text::ANSITable`, `Term::ANSIColor`    | the CLI's table output                         |
+| `Net::DNS`                              | the DNS part of the web UI's IP and Domain Info |
 | `Mail::SPF`, `Mail::DMARC`, `Mail::DKIM`| the web UI's mail checks under Domain Info     |
 | `JSON::Path`                            | picking fields out of an event for Syslog escalation |
 | `Authen::SASL`                          | logging in to the mail server for Email escalation |
@@ -28,8 +29,6 @@ without them and the feature simply stays inactive:
 | `Virani`                  | fetching flow PCAPs from remote Virani instances    |
 | `Allani`                  | browsing an Allani log store from the `/logs` page and the dashboard's log widgets |
 | `IP::Geolocation::MMDB`   | GeoIP data in the IP info modal                     |
-| `Mozilla::PublicSuffix`   | accurate registrable-domain reduction for whois     |
-| `Net::IP`                 | IPv6 reverse-DNS lookups in the IP info modal       |
 | `WWW::Shodan::API`        | the keyed Shodan tier in the IP info modal; without it `enable_shodan` still works, using the keyless InternetDB summary |
 | `File::LibMagic`          | the full libmagic description sent with a `cape_submit` submission; falls back to `file(1)` |
 

@@ -65,23 +65,14 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 {
 	my $t = make_app();
 
-SKIP: {
-		eval { require Net::IP };
-		skip 'Net::IP not installed', 4 if $@;
+	$t->get_ok('/api/ipinfo/2001:db8::1')
+		->status_is( 200, 'valid IPv6 returns 200' )
+		->json_is( '/ptr_name', '1.' . '0.' x 23 . '8.b.d.0.1.0.0.2.ip6.arpa', 'ptr_name for 2001:db8::1 is correct' );
 
-		$t->get_ok('/api/ipinfo/2001:db8::1')
-			->status_is( 200, 'valid IPv6 returns 200' )
-			->json_has( '/ptr_name', 'IPv6 response has ptr_name' );
-
-		my $ptr = $t->tx->res->json->{ptr_name};
-		like( $ptr, qr/\.ip6\.arpa$/, 'IPv6 ptr_name ends in .ip6.arpa' );
-
-		# ::1 (loopback)
-		$t->get_ok('/api/ipinfo/::1')->status_is( 200, 'IPv6 loopback returns 200' );
-
-		$ptr = $t->tx->res->json->{ptr_name};
-		like( $ptr, qr/\.ip6\.arpa$/, 'IPv6 loopback ptr_name ends in .ip6.arpa' );
-	} ## end SKIP:
+	# ::1 (loopback)
+	$t->get_ok('/api/ipinfo/::1')
+		->status_is( 200, 'IPv6 loopback returns 200' )
+		->json_is( '/ptr_name', '1.' . '0.' x 31 . 'ip6.arpa', 'ptr_name for ::1 is correct' );
 }
 
 # ---------------------------------------------------------------------------
@@ -204,22 +195,35 @@ SKIP: {
 }
 
 # ---------------------------------------------------------------------------
-# 10.  _run_capture — external command output with a hard, non-hanging timeout
+# 10.  _start_command — external command output with a hard, non-hanging timeout
 # ---------------------------------------------------------------------------
 
 {
 	require Lilith::Web::Controller::Api;
+	my $start_command = \&Lilith::Web::Controller::Api::_start_command;
 
-	my $out = Lilith::Web::Controller::Api::_run_capture( 5, 'echo', 'hello world' );
-	like( $out, qr/hello world/, '_run_capture returns the command output' );
+	is( $start_command->( 5, 'echo', 'hello world' )->(), "hello world\n", 'the output of the command is returned' );
+	is( length( $start_command->( 5, $^X, '-e', 'print "x" x 300_000' )->() ), 300_000, 'all of it' );
 
 	# A command that outlives the timeout must be killed, returning promptly
 	# rather than hanging on close()/waitpid (the whois/dnstracer hang bug).
-	my $start = time;
-	my $slow  = Lilith::Web::Controller::Api::_run_capture( 1, 'sleep', '10' );
-	my $took  = time - $start;
-	is( $slow, '', '_run_capture returns empty when the command is killed on timeout' );
-	ok( $took < 5, "_run_capture enforces the timeout (took ${took}s vs the 10s command)" );
+	my $began = time;
+	my $slow  = $start_command->( 1, $^X, '-e', '$| = 1; print "some"; sleep 10' );
+	my $busy  = $start_command->( 1, $^X, '-e', '1 while print "x" x 1000' );
+	is( $slow->(), 'some', 'what there was is returned for one that is killed' );
+	$busy->();
+	my $took = time - $began;
+	ok( $took < 5, "the timeout is enforced, even for one that never stops writing (took ${took}s)" );
+
+	# they run at the same time, and being waited for late does no harm to one that
+	# was done in time
+	$began = time;
+	my @readers = map { $start_command->( 5, $^X, '-e', 'sleep 1; print "done"' ) } 1 .. 4;
+	is_deeply( [ map { $_->() } @readers ], [ ('done') x 4 ], 'several may be started before any is read' );
+	ok( time - $began < 4, '... and they run together' );
+
+	local $SIG{__WARN__} = sub { };    # perl warns of it, which is fine
+	is( $start_command->( 5, '/nonexistent/command' )->(), '', 'one that can not be run is an empty string' );
 }
 
 # ---------------------------------------------------------------------------
@@ -230,9 +234,17 @@ SKIP: {
 	require Lilith::Web::Controller::Api;
 	no warnings 'once';
 	my $wd = \&Lilith::Web::Controller::Api::_whois_domain;
-	is( $wd->('example.com'),         'example.com',   'two-label domain is unchanged' );
-	is( $wd->('gitea.eesdp.org'),     'eesdp.org',     'subdomain is reduced to the registrable domain' );
-	is( $wd->('a.b.c.example.co.uk'), 'example.co.uk', 'multi-level public suffix handled' );
+	is( $wd->('example.com'),              'example.com',         'two-label domain is unchanged' );
+	is( $wd->('gitea.eesdp.org'),          'eesdp.org',           'subdomain is reduced to the registrable domain' );
+	is( $wd->('a.b.c.example.co.uk'),      'example.co.uk',       'multi-level public suffix handled' );
+	is( $wd->('example.co.uk'),            'example.co.uk',       'one that is already registrable is unchanged' );
+	is( $wd->('co.uk'),                    'co.uk',               '... as is a suffix' );
+	is( $wd->('_dmarc.www.example.co.uk'), 'example.co.uk',       'a name with a _ is still reduced' );
+	is( $wd->('www.xn--bcher-kva.co.uk'),  'xn--bcher-kva.co.uk', '... and one in punycode, which stays in it' );
+	is( $wd->('a.b.example.internal'),     'example.internal',    'an ending that is not on the list is one label' );
+	is( $wd->('foo.github.io'),            'github.io',           'one from a company rather than a registry is the company' );
+	is( $wd->('www.example.co.uk.'),       'example.co.uk',       'a dot on the end is dropped' );
+	is( $wd->('.'),                        '.',                   'there being nothing to reduce is fine' );
 }
 
 # ---------------------------------------------------------------------------

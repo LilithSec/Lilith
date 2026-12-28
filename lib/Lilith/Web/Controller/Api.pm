@@ -1,22 +1,23 @@
 package Lilith::Web::Controller::Api;
 
 use Mojo::Base 'Mojolicious::Controller';
-use Net::DNS              ();
-use IO::Select            ();
-use Mojo::IOLoop          ();
-use Lilith::Shodan        ();
-use Mojo::JSON            qw(decode_json);
-use Time::Piece           ();
-use Time::HiRes           ();
-use Time::Local           ();
-use IO::Socket::IP        ();
-use IO::Socket::SSL       qw(SSL_VERIFY_PEER SSL_VERIFY_NONE);
-use Net::SSLeay           ();
-use Mozilla::CA           ();
-use Mail::SPF             ();
-use Mail::DMARC::PurePerl ();
-use Mail::DMARC::Policy   ();
-use Mail::DKIM::PublicKey ();
+use Net::DNS                      ();
+use IO::Select                    ();
+use Mojo::IOLoop                  ();
+use Lilith::Shodan                ();
+use Mojo::JSON                    qw(decode_json);
+use Time::Piece                   ();
+use Time::HiRes                   ();
+use Time::Local                   ();
+use IO::Socket::IP                ();
+use IO::Socket::SSL               qw(SSL_VERIFY_PEER SSL_VERIFY_NONE);
+use IO::Socket::SSL::PublicSuffix ();
+use Net::SSLeay                   ();
+use Mozilla::CA                   ();
+use Mail::SPF                     ();
+use Mail::DMARC::PurePerl         ();
+use Mail::DMARC::Policy           ();
+use Mail::DKIM::PublicKey         ();
 
 =head2 virani_sets
 
@@ -271,75 +272,56 @@ sub virani_cached_meta {
 	return;
 } ## end sub virani_cached_meta
 
-# Run an external command and hand back what it wrote to stdout, giving up
-# after a deadline. Used for the lookups that have no usable Perl equivalent --
-# whois, mostly -- where a slow or wedged registrar must not hold a worker.
+# Start an external command, giving back a sub that waits for it and returns what
+# it wrote. The two are apart so that several can be left to run at once. Run as a
+# list, so there is no shell for anything in the arguments to reach.
 #
-# The command is passed as a list, so no shell sees it and nothing in a domain
-# or an address can turn into shell syntax.
+# The time limit is not done with alarm(), as under the EV reactor of Mojo that
+# leaves the command running and close() then waits on it forever.
 #
-# The timeout is enforced with IO::Select rather than alarm()/SIGALRM, which is
-# the obvious approach and the wrong one here. Under Mojo's EV reactor a
-# SIGALRM does interrupt the read, but the child keeps running, and the
-# close()/waitpid that follows then blocks forever waiting on it. So the
-# deadline is checked around the read instead, and the child is killed when it
-# passes, leaving nothing for close() to wait on.
-#
-# Plain function, not a method.
+# Plain function, not a method. Waiting blocks, so it is only for use inside a
+# Mojo::IOLoop->subprocess.
 #
 # Args:
 #
-#   - $timeout :: seconds to wait for output before giving up and killing the
-#     child. Counted from the call, not reset per read, so it caps the whole
-#     command rather than each chunk.
+#   - $timeout :: how many seconds the command may take, from when it is started
+#     rather than from when it is waited for. One still running then is killed.
 #   - @cmd :: the command and its arguments as separate elements, e.g.
-#     ( 'whois', 'example.org' ). The first element is the program to run.
+#     ( 'whois', 'example.org' ).
 #
-# Returns: whatever the command wrote to stdout, as a single string. stderr is
-# not captured and the exit status is not checked.
+# Returns: a code ref, to be called once. It takes nothing and returns what was
+# written to stdout as a string, which is only what there was of it for one that
+# was killed, and '' for one that could not be started. stderr and the exit status
+# are not looked at, and nothing here dies.
 #
-# Never dies and never returns undef. A command that cannot be started, that
-# fails, or that runs past the deadline gives the empty string, or whatever it
-# managed to write before being killed -- callers treat a lookup that produced
-# nothing as a lookup with no answer, which is the same thing to a reader.
-#
-#     my $out = _run_capture( 10, 'whois', 'example.org' );
-#     # the whois response as text
-#
-#     _run_capture( 10, 'whois', 'nowhere.invalid' );
-#     # '' -- no answer, no exception
-sub _run_capture {
+#     my $whois = _start_command( 10, 'whois', 'example.org' );
+#     # ... other things while it runs ...
+#     my $text = $whois->();
+sub _start_command {
 	my ( $timeout, @cmd ) = @_;
 
-	my $pid = open( my $fh, '-|', @cmd );
-	return '' unless $pid;
+	my $deadline = time() + $timeout;
+	my $pid      = open( my $fh, '-|', @cmd ) or return sub { return ''; };
 
-	my $out       = '';
-	my $timed_out = 0;
-	my $sel       = IO::Select->new($fh);
-	my $deadline  = time() + $timeout;
-	while (1) {
-		my $remaining = $deadline - time();
-		if ( $remaining <= 0 ) { $timed_out = 1; last; }
-		if ( $sel->can_read($remaining) ) {
-			my $n = sysread( $fh, my $chunk, 65536 );
-			last if !defined $n || $n == 0;    # read error or EOF
-			$out .= $chunk;
-		} else {
-			$timed_out = 1;
-			last;
+	return sub {
+		my $out   = '';
+		my $ended = 0;
+		my $sel   = IO::Select->new($fh);
+		while ( !$ended && time() < $deadline && $sel->can_read( $deadline - time() ) ) {
+			# nothing read is either the end of it or an error
+			$ended = 1 if !sysread( $fh, $out, 65536, length($out) );
 		}
-	} ## end while (1)
 
-	# Kill a still-running child so close()'s waitpid cannot hang on it.
-	if ($timed_out) {
-		kill( 'TERM', $pid );
-		kill( 'KILL', $pid );
-	}
-	close($fh);
+		# Kill a still-running child so close()'s waitpid cannot hang on it.
+		if ( !$ended ) {
+			kill( 'TERM', $pid );
+			kill( 'KILL', $pid );
+		}
+		close($fh);
 
-	return $out;
-} ## end sub _run_capture
+		return $out;
+	}; ## end sub
+} ## end sub _start_command
 
 =head2 ipinfo
 
@@ -820,39 +802,23 @@ sub shodan_neighborhood {
 sub _ipinfo_gather {
 	my ( $self, $ip, $cached_shodan ) = @_;
 
-	# Reverse DNS via Net::DNS PTR lookup
+	# Reverse DNS
 	my $rdns       = '';
 	my $rdns_error = '';
 	my $ptr_name   = '';
 	eval {
+		$ptr_name = Net::DNS::Question->new( lc($ip), 'PTR' )->name;
 		my $resolver = Net::DNS::Resolver->new;
-		if ( $ip =~ /:/ ) {
-			# IPv6 — expand, strip colons, reverse nibbles, append ip6.arpa
-			require Net::IP;
-			my $netip = Net::IP->new($ip);
-			if ($netip) {
-				my $expanded = $netip->ip;
-				$expanded =~ s/://g;
-				$ptr_name = join( '.', reverse split //, $expanded ) . '.ip6.arpa';
-			}
+		my $reply    = $resolver->query( $ptr_name, 'PTR' );
+		if ($reply) {
+			$rdns = join( ', ', map { $_->ptrdname } grep { $_->type eq 'PTR' } $reply->answer );
 		} else {
-			# IPv4 — reverse octets, append in-addr.arpa
-			$ptr_name = join( '.', reverse split /\./, $ip ) . '.in-addr.arpa';
-		}
-		if ($ptr_name) {
-			my $reply = $resolver->query( $ptr_name, 'PTR' );
-			if ($reply) {
-				my @ptrs = map { $_->ptrdname } grep { $_->type eq 'PTR' } $reply->answer;
-				$rdns = join( ', ', @ptrs ) if @ptrs;
-			} else {
-				$rdns_error = $resolver->errorstring;
-			}
+			$rdns_error = $resolver->errorstring;
 		}
 	};
 	$rdns_error = $@ if $@;
 
-	# WHOIS — list-form (no shell) with a hard timeout that also kills the child.
-	my $whois = _run_capture( 10, 'whois', $ip );
+	my $whois = _start_command( 10, 'whois', $ip )->();
 
 	# GeoIP / MMDB — query every configured database and merge the flattened
 	# records into a single set of dotted key => value pairs.
@@ -961,14 +927,25 @@ sub _flatten_geo {
 	return;
 } ## end sub _flatten_geo
 
+# What is shown of each type of DNS record, as the Net::DNS::RR methods for it.
+my %DNS_FIELDS = (
+	A     => ['address'],
+	AAAA  => ['address'],
+	CNAME => ['cname'],
+	NS    => ['nsdname'],
+	PTR   => ['ptrdname'],
+	MX    => [qw( preference exchange )],
+	CAA   => [qw( flags tag value )],
+	SRV   => [qw( priority weight port target )],
+);
+
 # Render the answers of one record type from a DNS reply as strings a person
 # can read, since Net::DNS returns objects whose interesting fields differ per
 # type. Each type is formatted the way it is conventionally written, so an MX
 # reads "10 mx1.example.org" and an SOA carries its timers.
 #
-# A type with no special case falls through to the record's address, which
-# covers A and AAAA. That means an unhandled type either renders sensibly or
-# dies rather than silently rendering a stringified object.
+# %DNS_FIELDS has what of a record to show, in order, with TXT and SOA being the
+# ones that need more than that. A type that is in neither dies.
 #
 # Plain function, not a method.
 #
@@ -988,38 +965,21 @@ sub _flatten_geo {
 #     # [ '10 mx1.example.org', '20 mx2.example.org' ]
 #
 #     _dns_records( $reply, 'SOA' );
-#     # [ 'ns1.example.org hostmaster.example.org serial=2026080601 refresh=7200 ...' ]
+#     # [ 'ns1.example.org hostmaster@example.org serial=2026080601 refresh=7200 ...' ]
 sub _dns_records {
 	my ( $reply, $type ) = @_;
+
 	my @recs;
-	for my $rr ( $reply->answer ) {
-		next unless $rr->type eq $type;
-		if    ( $type eq 'MX' )    { push @recs, $rr->preference . ' ' . $rr->exchange; }
-		elsif ( $type eq 'TXT' )   { push @recs, join( '', $rr->txtdata ); }
-		elsif ( $type eq 'NS' )    { push @recs, $rr->nsdname; }
-		elsif ( $type eq 'CNAME' ) { push @recs, $rr->cname; }
-		elsif ( $type eq 'PTR' )   { push @recs, $rr->ptrdname; }
-		elsif ( $type eq 'SOA' ) {
-			push @recs,
-				  $rr->mname . ' '
-				. $rr->rname
-				. ' serial='
-				. $rr->serial
-				. ' refresh='
-				. $rr->refresh
-				. ' retry='
-				. $rr->retry
-				. ' expire='
-				. $rr->expire . ' min='
-				. $rr->minimum;
-		} elsif ( $type eq 'CAA' ) {
-			push @recs, $rr->flags . ' ' . $rr->tag . ' ' . $rr->value;
-		} elsif ( $type eq 'SRV' ) {
-			push @recs, $rr->priority . ' ' . $rr->weight . ' ' . $rr->port . ' ' . $rr->target;
+	for my $rr ( grep { $_->type eq $type } $reply->answer ) {
+		if ( $type eq 'TXT' ) {
+			push( @recs, join( '', $rr->txtdata ) );
+		} elsif ( $type eq 'SOA' ) {
+			my @timers = map { $_ . '=' . $rr->$_ } qw( serial refresh retry expire );
+			push( @recs, join( ' ', $rr->mname, $rr->rname, @timers, 'min=' . $rr->minimum ) );
 		} else {
-			push @recs, $rr->address;
+			push( @recs, join( ' ', map { $rr->$_ } @{ $DNS_FIELDS{$type} } ) );
 		}
-	} ## end for my $rr ( $reply->answer )
+	} ## end for my $rr ( grep { $_->type eq $type } $reply...)
 	return \@recs;
 } ## end sub _dns_records
 
@@ -1030,57 +990,33 @@ sub _dns_records {
 #
 # Where that boundary falls cannot be worked out from the number of labels:
 # example.co.uk is registrable but example.com.au and example.com are too, at
-# different depths. Mozilla::PublicSuffix knows the real list and is used when
-# installed. Without it a short list of common two level suffixes is the
-# fallback -- wrong for the long tail, right for most of what is met in
-# practice, and better than not offering the lookup at all.
+# different depths. IO::Socket::SSL has the real list. Only the part of it for the
+# registries is used, so foo.github.io is github.io, as that is what there is a
+# registration for. An ending that is not on it is taken to be one label, as with
+# example.internal.
 #
 # Plain function, not a method.
 #
 # Args:
 #
 #   - $domain :: the hostname to reduce, e.g. 'www.example.co.uk'. Something
-#     already registrable, or with two labels or fewer, comes back untouched.
+#     already registrable, or that is only a suffix, comes back as it was.
 #
-# Returns: the registrable domain as a string. Never undef -- a name that
+# Returns: the registrable domain as a string, in lower case. Never undef -- a name that
 # cannot be reduced is returned as it came in, so the caller always has
 # something to query.
 #
 #     _whois_domain('www.example.com');       # 'example.com'
 #     _whois_domain('mail.www.example.co.uk') # 'example.co.uk'
 #     _whois_domain('example.org');           # 'example.org'
+#     _whois_domain('foo.github.io');         # 'github.io'
 sub _whois_domain {
 	my ($domain) = @_;
-	my @labels   = split /\./, $domain;
-	return $domain unless @labels > 2;
 
-	my $found = 0;
-	my $whois_domain;
-	eval {
-		require Mozilla::PublicSuffix;
-		my $suffix = Mozilla::PublicSuffix::public_suffix($domain);
-		if ( defined $suffix && length $suffix ) {
-			my $suffix_count = scalar( split /\./, $suffix );
-			$whois_domain = join( '.', @labels[ -( $suffix_count + 1 ) .. -1 ] ) if @labels > $suffix_count;
-			$found        = 1;
-		}
-	};
-	return $whois_domain // $domain if $found;
-
-	# Fallback heuristic: known two-level TLDs get 3 labels, rest get 2.
-	my $two_level = join( '.', @labels[ -2 .. -1 ] );
-	my %tld2      = map { $_ => 1 } qw(
-		co.uk co.au co.nz co.za co.in co.jp co.kr co.id co.il
-		com.au com.br com.cn com.mx com.ar com.sg com.hk com.tw
-		org.uk net.uk me.uk org.au net.au
-	);
-	if ( $tld2{$two_level} && @labels > 3 ) {
-		return join( '.', @labels[ -3 .. -1 ] );
-	} elsif ( !$tld2{$two_level} ) {
-		return join( '.', @labels[ -2 .. -1 ] );
-	}
-	return $domain;
-} ## end sub _whois_domain
+	# whois does not want the dot a name may end in
+	( my $name = $domain ) =~ s/\.\z//;
+	return IO::Socket::SSL::PublicSuffix->default->public_suffix( $name, 1 ) // $domain;
+}
 
 =head2 domaininfo
 
@@ -1134,15 +1070,14 @@ sub domaininfo {
 # Everything the domain info panel shows, gathered in one pass: ten kinds of DNS
 # record, whois, and optionally a dnstracer delegation walk.
 #
-# Done all at once rather than in sequence. The DNS queries go out with bgsend
-# and the external commands are opened as pipes, then a single IO::Select loop
-# waits on all of them together, so the whole gather costs about as long as its
-# slowest part instead of the sum. With ten record types against a slow resolver
-# that is the difference between a panel that opens and one that does not.
+# Everything is started before anything is waited for, so the whole gather costs
+# about as long as its slowest part instead of the sum. With ten record types
+# against a slow resolver that is the difference between a panel that opens and one
+# that does not.
 #
-# Everything carries its own deadline, and anything still outstanding when its
-# deadline passes is abandoned with whatever it had -- a domain with no CAA
-# record must not hold up the answers that did arrive. Nothing here dies.
+# Everything has its own time limit, and what has not answered by then is left out
+# -- a domain with no CAA record must not hold up the answers that did arrive.
+# Nothing here dies.
 #
 # Blocking throughout, so it is only ever called inside a
 # Mojo::IOLoop->subprocess.
@@ -1181,95 +1116,29 @@ sub _domaininfo_gather {
 
 	my $whois_domain = _whois_domain($domain);
 
-	# Launch whois and (optionally) dnstracer as external processes, and fire the
-	# DNS queries, then read all of them together in one select loop so the work
-	# runs concurrently instead of one after another. Each source honours its own
-	# deadline; any subprocess still running at its deadline is killed.
-	my $start = time();
-	my %pending;    # fileno => source descriptor
+	my $read_whois = _start_command( 10, 'whois', $whois_domain );
+	my $read_dnstracer
+		= $self->dnstracer_enable
+		? _start_command( 30, 'dnstracer', @{ $self->dnstracer_flags }, $domain )
+		: sub { return ''; };
 
-	if ( my $pid = open( my $fh, '-|', 'whois', $whois_domain ) ) {
-		$pending{ fileno($fh) } = { kind => 'whois', fh => $fh, pid => $pid, deadline => $start + 10, buf => '' };
-	}
-	if ( $self->dnstracer_enable ) {
-		my @dt_flags = @{ $self->dnstracer_flags };
-		if ( my $pid = open( my $fh, '-|', 'dnstracer', @dt_flags, $domain ) ) {
-			$pending{ fileno($fh) }
-				= { kind => 'dnstracer', fh => $fh, pid => $pid, deadline => $start + 30, buf => '' };
-		}
-	}
+	my $resolver
+		= Net::DNS::Resolver->new( udp_timeout => $self->dns_bg_timeout, tcp_timeout => $self->dns_bg_timeout );
+	my @types = qw(A AAAA CNAME MX NS TXT SOA CAA SRV PTR);
+	my %query;
+	eval { $query{$_} = $resolver->bgsend( $domain, $_ ) for @types; };
+	my $dns_error = $@;
 
+	# DNS is last as an answer waits to be read, where a command is killed if it is
+	# not done by its time limit.
+	my $whois         = $read_whois->();
+	my $dnstracer_out = $read_dnstracer->();
 	my %dns;
-	my $dns_error = '';
-	my $resolver;
-	eval {
-		$resolver = Net::DNS::Resolver->new;
-		for my $type (qw(A AAAA CNAME MX NS TXT SOA CAA SRV PTR)) {
-			my $sock = $resolver->bgsend( $domain, $type );
-			$pending{ fileno($sock) }
-				= { kind => 'dns', sock => $sock, type => $type, deadline => $start + $self->dns_bg_timeout }
-				if $sock;
-		}
-	};
-	$dns_error = $@ if $@;
-
-	my $whois         = '';
-	my $dnstracer_out = '';
-	my $sel           = IO::Select->new;
-	$sel->add( $_->{sock} // $_->{fh} ) for values %pending;
-
-	while (%pending) {
-		my $next;
-		for my $p ( values %pending ) {
-			$next = $p->{deadline} if !defined $next || $p->{deadline} < $next;
-		}
-		my $wait = $next - time();
-		$wait = 0 if $wait < 0;
-
-		for my $h ( $sel->can_read($wait) ) {
-			my $fn = fileno($h);                            # capture before any close() invalidates it
-			my $p  = defined $fn ? $pending{$fn} : undef;
-			next unless $p;
-			if ( $p->{kind} eq 'dns' ) {
-				my $reply = eval { $resolver->bgread( $p->{sock} ) };
-				if ($reply) {
-					my $recs = _dns_records( $reply, $p->{type} );
-					$dns{ $p->{type} } = $recs if @{$recs};
-				}
-				$sel->remove( $p->{sock} );
-				delete $pending{$fn};
-			} else {
-				my $n = sysread( $p->{fh}, my $chunk, 65536 );
-				if ( !defined $n || $n == 0 ) {    # read error or EOF
-					$sel->remove( $p->{fh} );
-					close( $p->{fh} );
-					if   ( $p->{kind} eq 'whois' ) { $whois         = $p->{buf}; }
-					else                           { $dnstracer_out = $p->{buf}; }
-					delete $pending{$fn};
-				} else {
-					$p->{buf} .= $chunk;
-				}
-			} ## end else [ if ( $p->{kind} eq 'dns' ) ]
-		} ## end for my $h ( $sel->can_read($wait) )
-
-		# Retire any source that has passed its deadline; kill live subprocesses
-		# so close() cannot block on them.
-		for my $fn ( keys %pending ) {
-			my $p = $pending{$fn};
-			next if time() < $p->{deadline};
-			if ( $p->{kind} eq 'dns' ) {
-				$sel->remove( $p->{sock} );
-			} else {
-				kill( 'TERM', $p->{pid} );
-				kill( 'KILL', $p->{pid} );
-				$sel->remove( $p->{fh} );
-				close( $p->{fh} );
-				if   ( $p->{kind} eq 'whois' ) { $whois         = $p->{buf}; }
-				else                           { $dnstracer_out = $p->{buf}; }
-			}
-			delete $pending{$fn};
-		} ## end for my $fn ( keys %pending )
-	} ## end while (%pending)
+	for my $type ( grep { $query{$_} } @types ) {
+		my $reply = eval { $resolver->bgread( $query{$type} ) } or next;
+		my $recs  = _dns_records( $reply, $type );
+		$dns{$type} = $recs if @{$recs};
+	}
 
 	return {
 		domain          => $domain,
@@ -1669,20 +1538,13 @@ sub _mailinfo_gather {
 #     #   { preference => 20, exchange => 'mx2.example.org' } ]
 sub _mx_gather {
 	my ($domain) = @_;
-	my @mx;
-	eval {
+
+	my @mx = eval {
 		my $resolver = Net::DNS::Resolver->new( udp_timeout => 3, tcp_timeout => 3, retry => 1 );
-		my $reply    = $resolver->query( $domain, 'MX' );
-		if ($reply) {
-			for my $rr ( $reply->answer ) {
-				next unless $rr->type eq 'MX';
-				push( @mx, { preference => $rr->preference + 0, exchange => $rr->exchange } );
-			}
-		}
+		map { { preference => $_->preference + 0, exchange => $_->exchange } } Net::DNS::mx( $resolver, $domain );
 	};
-	@mx = sort { $a->{preference} <=> $b->{preference} } @mx;
 	return \@mx;
-} ## end sub _mx_gather
+}
 
 # The first TXT record at a name that looks like the kind of record being
 # hunted. SPF, DMARC, and DKIM all live in TXT records, and a name may hold
@@ -1715,19 +1577,13 @@ sub _mx_gather {
 #     # undef when the domain publishes no DMARC record
 sub _fetch_txt {
 	my ( $name, $re ) = @_;
-	my $rec;
-	eval {
+
+	my ($record) = eval {
 		my $resolver = Net::DNS::Resolver->new( udp_timeout => 3, tcp_timeout => 3, retry => 1 );
-		my $reply    = $resolver->query( $name, 'TXT' );
-		if ($reply) {
-			for my $rr ( $reply->answer ) {
-				next unless $rr->type eq 'TXT';
-				my $txt = join( '', $rr->txtdata );
-				if ( $txt =~ $re ) { $rec = $txt; last; }
-			}
-		}
+		my @txt      = grep { $_->type eq 'TXT' } Net::DNS::rr( $resolver, $name, 'TXT' );
+		grep { $_ =~ $re } map { join( '', $_->txtdata ) } @txt;
 	};
-	return $rec;
+	return $record;
 } ## end sub _fetch_txt
 
 # A domain's DMARC record and what its policy actually says.
@@ -1978,19 +1834,11 @@ sub _spfinfo_gather {
 	my %r = ( domain => $domain );
 	$r{ip} = $ip if defined $ip;
 
-	# The domain's v=spf1 TXT record, plus a static summary of it.
-	eval {
-		my $resolver = Net::DNS::Resolver->new;
-		my $reply    = $resolver->query( $domain, 'TXT' );
-		if ($reply) {
-			for my $rr ( $reply->answer ) {
-				next unless $rr->type eq 'TXT';
-				my $txt = join( '', $rr->txtdata );
-				if ( $txt =~ /^v=spf1\b/i ) { $r{record} = $txt; last; }
-			}
-		}
-	};
-	$r{summary} = _spf_summary( $r{record} ) if defined $r{record};
+	my $record = _fetch_txt( $domain, qr/^v=spf1\b/i );
+	if ( defined $record ) {
+		$r{record}  = $record;
+		$r{summary} = _spf_summary($record);
+	}
 
 	# Evaluate the policy for a sending IP only when one was given.
 	if ( defined $ip && $ip ne '' ) {
