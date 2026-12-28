@@ -17,7 +17,8 @@ my %WIDGET_TYPE = map { $_ => 1 } qw( timeseries top countries stat );
 my %CONFIG_KEY = map { $_ => 1 } qw( column group_by limit style measure table metric label abbrev bucket );
 
 # what a board or a widget may read: the alert tables and the Allani log sources
-my %DATA_SOURCE = map { $_ => 1 } ( keys(%Lilith::alert_table_for), qw( syslog http http_error ) );
+my %LOG_SOURCE  = map { $_ => 1 } qw( syslog http http_error );
+my %DATA_SOURCE = map { $_ => 1 } ( keys(%Lilith::alert_table_for), keys(%LOG_SOURCE) );
 
 # time buckets a board or a timeseries widget may request: a date_trunc unit, or
 # 'auto' (the frontend sizes that to the window before it reaches the API).
@@ -30,10 +31,11 @@ Lilith::Web::Controller::Dashboard - dashboard page and its aggregation API.
 =head1 DESCRIPTION
 
 Serves the C</dashboard> shell and the C</api/dashboard/*> JSON endpoints that
-back its charts. All aggregation runs through L<Lilith::Stats> (reached via the
-C<lilith> helper), which checks every table/column/bucket against a fixed set of
-accepted values, so request parameters are passed straight through and a bad one
-comes back as a 400 rather than reaching SQL.
+back its charts. The C<table> param of those is either an alert table, read via
+L<Lilith::Stats>, or an Allani log source, C<syslog>, C<http>, or C<http_error>,
+read via L<Lilith::Allani>. Both check every column/bucket/measure against a fixed
+set of accepted values, so request parameters are passed straight through and a bad
+one comes back as a 400 rather than reaching SQL.
 
 =cut
 
@@ -187,120 +189,132 @@ sub index {
 	return;
 } ## end sub index
 
+# What the widget being asked about reads, and what to ask it with: the alert
+# tables via Lilith::Stats or the logs via Lilith::Allani, by the table param. The
+# two take the same options, other than what they call the thing to read from.
+#
+# Only for use inside of render_json_or_400, as it dies if it is a log source and
+# there is no Allani configured.
+#
+# Args: none beyond the controller.
+#
+# Returns: the list ( $reader, $name, %options ), being the object to call, the
+# table or source it is to read, and what to pass to any of its methods that query.
+#
+#     my ( $reader, $name, @options ) = $self->_reader;
+#     $reader->total(@options);
+sub _reader {
+	my $self = shift;
+
+	my ( $table, $minutes, @filter ) = $self->_params;
+	my $source = $self->param('table') // '';
+	if ( !$LOG_SOURCE{$source} ) {
+		return ( $self->lilith->stats, $table, table => $table, go_back_minutes => $minutes, @filter );
+	}
+
+	die("Allani is not configured\n") if !$self->allani_enabled;
+
+	# source goes last, as @filter has one as well, being which Shodan tier to use
+	return ( $self->allani, $source, go_back_minutes => $minutes, @filter, source => $source );
+} ## end sub _reader
+
+# The query params that were given something, as pairs to pass on.
+#
+# Args:
+#
+#   - @names :: the names of the params, which are also what they are passed on as.
+#
+# Returns: a list of name and value pairs, without those that are not there or
+# are empty.
+#
+#     $reader->top( @options, $self->_given(qw( column limit )) );
+sub _given {
+	my ( $self, @names ) = @_;
+
+	return map { $_ => $self->param($_) } grep { ( $self->param($_) // '' ) ne '' } @names;
+}
+
 =head2 stat
 
-C<GET /api/dashboard/stat?metric=&column=> -- a single number for a stat (text)
-widget, as C<< { value, label } >>. C<metric> is C<total>, C<distinct> (of
+C<GET /api/dashboard/stat?table=&metric=&column=> -- a single number for a stat
+(text) widget, as C<< { value, label } >>. C<metric> is C<total>, C<distinct> (of
 C<column>), C<escalated>, C<busiest> (the top value of C<column>), or one of the
 Shodan pair for either end -- C<shodan_src_coverage> / C<shodan_dest_coverage>
 (how many of the window's addresses on that end C<shodan_cache> has an answer
 for, which is what says how much of it the matching C<shodan_*> dimensions
 describe) and C<shodan_src_staleness> / C<shodan_dest_staleness> (how many of
 those answers are past the configured TTL, or from the other Shodan tier, and so
-would no longer be read).
+would no longer be read). C<escalated> and the Shodan ones are only for the alert
+tables, and are a 400 for a log source.
 
 =cut
 
 sub stat {
-	my $self = shift;
-	my ( $table, $mins, @filter ) = $self->_params;
+	my $self   = shift;
 	my $metric = $self->param('metric') // 'total';
-	my $column = $self->param('column');
+	my $column = $self->param('column') // '';
 
 	return $self->render_json_or_400(
 		sub {
-			my $stats = $self->lilith->stats;
+			my ( $reader, $name, @options ) = $self->_reader;
+			my $is_log = $LOG_SOURCE{$name};
+
+			if ( $is_log && $metric =~ /\A(?:escalated\z|shodan_)/ ) {
+				die("This metric is not available for logs\n");
+			}
 			if ( $metric eq 'distinct' ) {
+				return { value => $reader->distinct( @options, column => $column ), label => 'Unique ' . $column };
+			}
+			if ( $metric eq 'busiest' ) {
+				my ($busiest) = @{ $reader->top( @options, column => $column, limit => 1 ) };
 				return {
-					value =>
-						$stats->distinct( table => $table, column => $column, go_back_minutes => $mins, @filter ),
-					label => 'Unique ' . ( $column // '' ),
+					value => ( $busiest ? $busiest->{value} . ' (' . $busiest->{count} . ')' : undef ),
+					label => 'Busiest ' . $column,
 				};
 			}
 			if ( $metric eq 'escalated' ) {
-				return {
-					value => $stats->escalated( table => $table, go_back_minutes => $mins, @filter ),
-					label => 'Escalated',
-				};
+				return { value => $reader->escalated(@options), label => 'Escalated' };
 			}
 			if ( $metric =~ /\Ashodan_(src|dest)_(coverage|staleness)\z/ ) {
 				my ( $side, $half ) = ( $1, $2 );
-
-				# the freshness rule (ttl/source) rides in with @filter
-				my $cov = $stats->shodan_coverage(
-					table           => $table,
-					go_back_minutes => $mins,
-					side            => $side,
-					@filter,
-				);
-				my $end = ( $side eq 'src' ) ? 'sources' : 'destinations';
+				my $end = $side eq 'src' ? 'sources' : 'destinations';
 
 				# both halves, not just the percentage: 60% of five addresses and
 				# 60% of five thousand are not the same statement about how much
 				# the enrichment panels beside it describe
-				if ( $half eq 'staleness' ) {
-					return {
-						value => $cov->{stale_percent} . '% (' . $cov->{stale} . '/' . $cov->{enriched} . ')',
-						label => 'Shodan staleness (' . $end . ')',
-					};
-				}
-
-				return {
-					value => $cov->{percent} . '% (' . $cov->{enriched} . '/' . $cov->{addresses} . ')',
-					label => 'Shodan coverage (' . $end . ')',
-				};
+				my $coverage = $reader->shodan_coverage( @options, side => $side );
+				my @parts
+					= $half eq 'staleness' ? qw( stale_percent stale enriched ) : qw( percent enriched addresses );
+				my ( $percent, $some, $all ) = @{$coverage}{@parts};
+				return { value => "$percent% ($some/$all)", label => "Shodan $half ($end)" };
 			} ## end if ( $metric =~ /\Ashodan_(src|dest)_(coverage|staleness)\z/)
-			if ( $metric eq 'busiest' ) {
-				my $rows
-					= $stats->top( table => $table, column => $column, limit => 1, go_back_minutes => $mins, @filter );
-				my $busiest = $rows->[0];
-				return {
-					value => ( $busiest ? $busiest->{value} . ' (' . $busiest->{count} . ')' : undef ),
-					label => 'Busiest ' . ( $column // '' ),
-				};
-			}
-			return {
-				value => $stats->total( table => $table, go_back_minutes => $mins, @filter ),
-				label => 'Total alerts'
-			};
+			return { value => $reader->total(@options), label => ( $is_log ? 'Total rows' : 'Total alerts' ) };
 		}
 	);
 } ## end sub stat
 
 =head2 top
 
-C<GET /api/dashboard/top?column=&limit=> -- the most common values of a column,
-as C<< { rows => [ { value, count }, ... ] } >>.
+C<GET /api/dashboard/top?table=&column=&limit=&measure=> -- the most common values
+of a column, as C<< { rows => [ { value, count }, ... ] } >>.
 
 =cut
 
 sub top {
 	my $self = shift;
-	my ( $table, $mins, @filter ) = $self->_params;
-	my $column = $self->param('column');
-	my $limit  = $self->param('limit');
-
-	my $measure = $self->param('measure');
 
 	return $self->render_json_or_400(
 		sub {
-			my $rows = $self->lilith->stats->top(
-				table           => $table,
-				column          => $column,
-				go_back_minutes => $mins,
-				( defined $limit   && $limit ne ''   ? ( limit   => $limit )   : () ),
-				( defined $measure && $measure ne '' ? ( measure => $measure ) : () ),
-				@filter,
-			);
-			return { rows => $rows };
+			my ( $reader, $name, @options ) = $self->_reader;
+			return { rows => $reader->top( @options, $self->_given(qw( column limit measure )) ) };
 		}
 	);
 } ## end sub top
 
 =head2 timeseries
 
-C<GET /api/dashboard/timeseries?bucket=&group_by=&top_groups=> -- alert counts
-bucketed over time, optionally split by a column. Returns
+C<GET /api/dashboard/timeseries?table=&bucket=&group_by=&top_groups=&measure=> --
+counts bucketed over time, optionally split by a column. Returns
 C<< { grouped => 0|1, rows => [ ... ] } >>.
 
 Grouping by C<shodan_src_freshness> / C<shodan_dest_freshness> with the
@@ -314,33 +328,19 @@ C<_params>.
 
 sub timeseries {
 	my $self = shift;
-	my ( $table, $mins, @filter ) = $self->_params;
-	my $bucket     = $self->param('bucket');
-	my $group_by   = $self->param('group_by');
-	my $top_groups = $self->param('top_groups');
-	my $measure    = $self->param('measure');
-
-	my $grouped = ( defined $group_by && $group_by ne '' ) ? 1 : 0;
 
 	return $self->render_json_or_400(
 		sub {
-			my $rows = $self->lilith->stats->timeseries(
-				table           => $table,
-				go_back_minutes => $mins,
-				( defined $bucket && $bucket ne ''         ? ( bucket     => $bucket )     : () ),
-				( $grouped                                 ? ( group_by   => $group_by )   : () ),
-				( defined $top_groups && $top_groups ne '' ? ( top_groups => $top_groups ) : () ),
-				( defined $measure && $measure ne ''       ? ( measure    => $measure )    : () ),
-				@filter,
-			);
-			return { grouped => $grouped, rows => $rows };
+			my ( $reader, $name, @options ) = $self->_reader;
+			my %given = $self->_given(qw( bucket group_by top_groups measure ));
+			return { grouped => ( $given{group_by} ? 1 : 0 ), rows => $reader->timeseries( @options, %given ) };
 		}
 	);
 } ## end sub timeseries
 
 =head2 countries
 
-C<GET /api/dashboard/countries> -- top source countries, resolved from the
+C<GET /api/dashboard/countries?table=> -- top source countries, resolved from the
 busiest source IPs through the GeoIP databases the web UI already opens. Returns
 C<< { enabled => 0|1, rows => [ { country, count }, ... ] } >>; C<enabled> is 0
 (and rows empty) when no MMDB is configured, so the panel can note that rather
@@ -350,7 +350,6 @@ than showing everything as unknown.
 
 sub countries {
 	my $self = shift;
-	my ( $table, $mins, @filter ) = $self->_params;
 
 	return $self->render( json => { enabled => 0, rows => [] } )
 		unless scalar @{ $self->geoip_mmdbs };
@@ -360,14 +359,11 @@ sub countries {
 			# Aggregate the busiest source IPs into countries. Only the top IPs are
 			# geolocated, so this is the country breakdown of the top talkers, not
 			# every row -- enough for a dashboard and cheap.
-			my $ips = $self->lilith->stats->top(
-				table           => $table,
-				column          => 'src_ip',
-				go_back_minutes => $mins,
-				limit           => 500,
-				@filter,
-			);
-
+			my ( $reader, $name, @options ) = $self->_reader;
+			my $ips
+				= $LOG_SOURCE{$name}
+				? $reader->top_ips( @options, limit => 500 )
+				: $reader->top( @options, column => 'src_ip', limit => 500 );
 			return $self->countries_from_top($ips);
 		}
 	);
@@ -411,10 +407,10 @@ config pickers from the same set of accepted columns the API validates against.
 
 sub columns {
 	my $self = shift;
-	my ($table) = $self->_params;
 	return $self->render_json_or_400(
 		sub {
-			return { table => $table, columns => $self->lilith->stats->columns($table) };
+			my ( $reader, $name ) = $self->_reader;
+			return { table => $name, columns => $reader->columns($name) };
 		}
 	);
 }
@@ -428,10 +424,10 @@ that table may aggregate by, as C<< { table, measures => [ { name, label } ] } >
 
 sub measures {
 	my $self = shift;
-	my ($table) = $self->_params;
 	return $self->render_json_or_400(
 		sub {
-			return { table => $table, measures => $self->lilith->stats->measures($table) };
+			my ( $reader, $name ) = $self->_reader;
+			return { table => $name, measures => $reader->measures($name) };
 		}
 	);
 }

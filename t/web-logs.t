@@ -216,17 +216,18 @@ use_ok('Lilith::Allani') or BAIL_OUT('Lilith::Allani failed to load');
 			{ key => 'http_all', label => 'http (interleaved)' },
 		];
 	};
-	my %top_opts;
-	local *Lilith::Allani::dims     = sub { return [qw( program host )] };
+	my ( %top_opts, %timeseries_opts, %total_opts );
+	local *Lilith::Allani::columns  = sub { return [qw( program host )] };
 	local *Lilith::Allani::measures = sub {
 		return [ { name => 'count', label => 'Count' }, { name => 'bytes', label => 'Total bytes' } ];
 	};
-	local *Lilith::Allani::total    = sub { return 1234 };
+	local *Lilith::Allani::total    = sub { my ( $self, %opts ) = @_; %total_opts = %opts; return 1234 };
 	local *Lilith::Allani::distinct = sub { return 7 };
 	local *Lilith::Allani::top
 		= sub { my ( $s, %o ) = @_; %top_opts = %o; return [ { value => 'sshd', count => 10 } ] };
 	local *Lilith::Allani::timeseries = sub {
 		my ( $s, %o ) = @_;
+		%timeseries_opts = %o;
 		return $o{group_by}
 			? [ { bucket => '2026-07-17T00:00:00', group => 'sshd', count => 5 } ]
 			: [ { bucket => '2026-07-17T00:00:00', count => 5 } ];
@@ -238,48 +239,62 @@ use_ok('Lilith::Allani') or BAIL_OUT('Lilith::Allani failed to load');
 
 	# The log aggregation JSON endpoints (consumed by the configurable dashboard's
 	# log widgets): top/timeseries/countries/columns/measures/stat over a source.
-	$t->get_ok('/api/logs/top?source=http&column=vhost&measure=bytes')
+	$t->get_ok('/api/dashboard/top?table=http&column=vhost&measure=bytes')
 		->status_is(200)
 		->json_is( '/rows/0/value', 'sshd', 'top reports rows' );
 	is( $top_opts{measure}, 'bytes', 'the measure param reaches the reader' );
+	is( $top_opts{source},  'http',  'the reader is asked for the log source' );
 
 	# an absolute range on a dashboard endpoint reaches the reader
-	$t->get_ok('/api/logs/top?source=syslog&column=program&start=2026-07-18+00:00&end=2026-07-18+12:00')
+	$t->get_ok('/api/dashboard/top?table=syslog&column=program&start=2026-07-18+00:00&end=2026-07-18+12:00')
 		->status_is(200);
 	is( $top_opts{start}, '2026-07-18 00:00', 'start reaches the reader from the dashboard API' );
 	is( $top_opts{end},   '2026-07-18 12:00', 'end reaches the reader from the dashboard API' );
-	$t->get_ok('/api/logs/timeseries?source=syslog&bucket=hour')
+	$t->get_ok('/api/dashboard/timeseries?table=syslog&bucket=hour')
 		->status_is(200)
-		->json_is( '/rows/0/count', 5,      'timeseries reports rows' )
-		->json_is( '/bucket',       'hour', 'timeseries reports the resolved bucket' )
-		->json_is( '/grouped',      0,      'ungrouped timeseries is flagged grouped=0' );
-	$t->get_ok('/api/logs/timeseries?source=syslog&group_by=program')
+		->json_is( '/rows/0/count', 5, 'timeseries reports rows' )
+		->json_is( '/grouped',      0, 'ungrouped timeseries is flagged grouped=0' );
+	is( $timeseries_opts{bucket}, 'hour', 'the bucket param reaches the reader' );
+	$t->get_ok('/api/dashboard/timeseries?table=syslog&group_by=program&top_groups=6')
 		->status_is(200)
 		->json_is( '/grouped',      1,      'grouped timeseries is flagged grouped=1' )
 		->json_is( '/rows/0/group', 'sshd', 'grouped rows carry the group value' );
-	$t->get_ok('/api/logs/timeseries?source=syslog&bucket=auto&go_back_minutes=60')
-		->status_is(200)
-		->json_is( '/bucket', 'minute', 'auto bucket resolves to minute for a short window' );
+	is( $timeseries_opts{top_groups}, 6, 'the top_groups param reaches the reader' );
 
 	# countries endpoint: always 200 with an 'enabled' flag (0 when no MMDB is
 	# configured, 1 otherwise -- GeoIP availability is environment-dependent).
-	$t->get_ok('/api/logs/countries?source=syslog')
+	$t->get_ok('/api/dashboard/countries?table=syslog')
 		->status_is( 200, 'countries endpoint renders' )
 		->json_has( '/enabled', 'countries reports an enabled flag' );
 
 	# columns/measures endpoints (drive the alert dashboard's log-widget pickers)
-	$t->get_ok('/api/logs/columns?source=syslog')
+	$t->get_ok('/api/dashboard/columns?table=syslog')
 		->status_is(200)
 		->json_is( '/columns/0', 'program', 'columns endpoint returns the source dims' );
-	$t->get_ok('/api/logs/measures?source=syslog')
+	$t->get_ok('/api/dashboard/measures?table=syslog')
 		->status_is(200)
 		->json_is( '/measures/1/name', 'bytes', 'measures endpoint returns the source measures' );
 
 	# stat (text) widget endpoint for a log source
-	$t->get_ok('/api/logs/stat?source=syslog&metric=total')
+	$t->get_ok('/api/dashboard/stat?table=syslog&metric=total')
 		->status_is(200)
 		->json_is( '/value', 1234,         'log stat total value' )
 		->json_is( '/label', 'Total rows', 'log stat total label' );
+	# the filter options have a source as well, being the Shodan tier
+	is( $total_opts{source}, 'syslog', 'the log source is not replaced by the Shodan one' );
+	$t->get_ok('/api/dashboard/stat?table=syslog&metric=distinct&column=host')
+		->status_is(200)
+		->json_is( '/value', 7, 'log stat distinct value' );
+	$t->get_ok('/api/dashboard/stat?table=syslog&metric=busiest&column=program')
+		->status_is(200)
+		->json_is( '/value', 'sshd (10)', 'log stat busiest value' );
+
+	# the metrics only alerts have are refused rather than answered with the total
+	for my $metric (qw( escalated shodan_src_coverage shodan_dest_staleness )) {
+		$t->get_ok( '/api/dashboard/stat?table=syslog&metric=' . $metric )
+			->status_is( 400, $metric . ' is a 400 for a log source' )
+			->json_is( '/error', 'This metric is not available for logs', 'and says why' );
+	}
 
 	# the filter-field value suggestions (fetched when a field is focused)
 	$t->get_ok('/api/logs/values?source=syslog&column=program')
@@ -295,7 +310,7 @@ use_ok('Lilith::Allani') or BAIL_OUT('Lilith::Allani failed to load');
 # reaching a reader that isn't configured)
 {
 	my $t = make_app();
-	$t->get_ok('/api/logs/stat?source=syslog&metric=total')->status_is( 400, 'log API is 400 without Allani' );
+	$t->get_ok('/api/dashboard/stat?table=syslog&metric=total')->status_is( 400, 'log API is 400 without Allani' );
 	$t->get_ok('/api/logs/values?source=syslog&column=program')
 		->status_is( 400, 'values API is 400 without Allani' );
 }

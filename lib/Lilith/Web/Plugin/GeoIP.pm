@@ -107,8 +107,7 @@ sub register {
 
 	# The rows of a countries panel, aggregated from a top-source-IPs result:
 	# each address resolved through ip_country, unknowns pooled under '??',
-	# sorted busiest first with ties alphabetical, capped at 15. Shared by the
-	# dashboard and logs panels so the two cannot disagree on the shape.
+	# sorted busiest first with ties alphabetical, capped at 15.
 	#
 	# Args:
 	#

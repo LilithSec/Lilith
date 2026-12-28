@@ -1,8 +1,7 @@
 package Lilith::Web::Controller::CapeSubmit;
 
 use Mojo::Base 'Mojolicious::Controller';
-use Mojo::IOLoop ();
-use File::Temp   ();
+use File::Temp ();
 
 =head1 NAME
 
@@ -17,7 +16,7 @@ config with at least one C<[cape_servers.NAME]> configured); when off they 404,
 since a submission pushes a file to an outside service.
 
 The actual POST is a blocking network call, so it runs in a
-L<Mojo::IOLoop/subprocess> to keep the worker's event loop responsive, exactly
+subprocess to keep the worker's event loop responsive, exactly
 as the escalation preview and PCAP download do.
 
 =cut
@@ -99,38 +98,22 @@ sub submit {
 
 	# the POST blocks (network + up to a 30s LWP timeout), so run it off the event
 	# loop
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
+	return $self->in_subprocess(
 		sub {
-			my $result = eval {
-				$submitter->submit(
-					file   => $tmp->filename,
-					name   => $orig_name,
-					server => $server,
-					slug   => $slug,
-				);
-			};
-			return ( $@, $result );
+			return $submitter->submit(
+				file   => $tmp->filename,
+				name   => $orig_name,
+				server => $server,
+				slug   => $slug,
+			);
 		},
 		sub {
-			my ( $subprocess, $sp_err, $submit_err, $result ) = @_;
-			undef $tmp;    # keep the temp file alive until the child has read it
-			if ($sp_err) {
-				return $self->render(
-					json   => { status => 'error', error => 'submit subprocess failed: ' . $sp_err },
-					status => 500
-				);
-			}
-			if ($submit_err) {
-				( my $why = $submit_err ) =~ s/\s+\z//;
-				return $self->render( json => { status => 'error', error => $why }, status => 400 );
-			}
+			my ($result) = @_;
 			my $status = ( $result->{status} eq 'ok' ) ? 200 : 502;
-			$self->render( json => $result, status => $status );
+			return $self->render( json => $result, status => $status );
 		},
+		sub { return $self->render( json => { status => 'error', error => $_[0] }, status => 400 ); },
 	);
-
-	return;
 } ## end sub submit
 
 1;

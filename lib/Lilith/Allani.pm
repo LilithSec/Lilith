@@ -341,9 +341,9 @@ sub row {
 	return $r;
 } ## end sub row
 
-=head2 dims
+=head2 columns
 
-    my $names = $reader->dims('syslog');
+    my $names = $reader->columns('syslog');
 
 The dimensions a source may be grouped/counted by (its C<Allani::Sources>
 C<dims>), C<default_dim> first. Empty for C<http_all> (no single-table
@@ -351,7 +351,7 @@ aggregate) or an unknown source. Drives the dashboard's panels.
 
 =cut
 
-sub dims {
+sub columns {
 	my ( $self, $key ) = @_;
 	my $entry = $SOURCE{ $key // '' } or return [];
 	return [] unless defined $entry->{src};
@@ -595,9 +595,7 @@ The date_trunc unit to bucket a timeseries by: an explicit
 minute/hour/day/week/month is validated and returned as-is; C<auto> (or unset)
 is sized to the window in minutes so a long span does not yield thousands of
 buckets (minute up to 3h, hour up to 2d, day up to 90d, week up to ~2y, else
-month). L</timeseries> resolves its bucket through this, and the dashboard also
-calls it to label which unit an C<auto> request resolved to. Dies on an unknown
-unit.
+month). L</timeseries> resolves its bucket through this. Dies on an unknown unit.
 
 =cut
 

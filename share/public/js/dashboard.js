@@ -8,8 +8,7 @@
  * grid is locked outside edit mode, so a change event is either a programmatic
  * rebuild or nothing at all -- only edit mode persists.
  *
- * A widget reads either an alert table (/api/dashboard/*) or an Allani log
- * source (/api/logs/*); apiBase picks between them.
+ * A widget reads either an alert table or an Allani log source.
  *
  * The page publishes window.LilithDashboard.{table,minutes,showGpcd}, the view
  * to open with. The presets the Reset menu offers come from
@@ -22,11 +21,9 @@
   Chart.defaults.borderColor = 'rgba(255,255,255,0.08)';
   Chart.defaults.font.size = 11;
 
-  // Allani log sources a widget may target alongside the alert tables; such a
-  // widget fetches from /api/logs/* (source=) instead of /api/dashboard/* (table=).
+  // Allani log sources a widget may target alongside the alert tables.
   var LOG_SOURCES = { syslog: 1, http: 1, http_error: 1 };
   function isLogSource(source) { return !!LOG_SOURCES[source]; }
-  function apiBase(source) { return isLogSource(source) ? '/api/logs' : '/api/dashboard'; }
   var PALETTE = ['#dc3545','#0d6efd','#fd7e14','#20c997','#6f42c1','#ffc107','#0dcaf0','#d63384','#198754','#adb5bd'];
   // The Shodan stat metrics and the titles they default to, read off the
   // widget modal's Metric picker so the labels live in the template alone.
@@ -112,9 +109,8 @@
   }
 
   function qsFor(source, extra) {
-    var log = isLogSource(source);
-    var query = '?' + (log ? 'source' : 'table') + '=' + encodeURIComponent(source) + '&go_back_minutes=' + encodeURIComponent(state.mins);
-    if (!log && state.showGpcd) { query += '&show_gpcd=1'; }   // GPCD exclude is alert-only
+    var query = '?table=' + encodeURIComponent(source) + '&go_back_minutes=' + encodeURIComponent(state.mins);
+    if (state.showGpcd) { query += '&show_gpcd=1'; }
     if (state.start) { query += '&start=' + encodeURIComponent(state.start); }
     if (state.end)   { query += '&end=' + encodeURIComponent(state.end); }
     for (var key in (extra || {})) { if (extra[key] !== undefined && extra[key] !== '') { query += '&' + key + '=' + encodeURIComponent(extra[key]); } }
@@ -262,10 +258,10 @@
   }
 
   // ---- data loading ----
-  function loadStat(widget, base, widgetTable) {
+  function loadStat(widget, widgetTable) {
     var item = itemFor(widget.id); if (!item) { return; }
     var valueEl = item.querySelector('[data-role=stat-value]'); if (!valueEl) { return; }
-    getJSON(base + '/stat' + qsFor(widgetTable, { metric: widget.config.metric, column: widget.config.column }))
+    getJSON('/api/dashboard/stat' + qsFor(widgetTable, { metric: widget.config.metric, column: widget.config.column }))
       .then(function(data) {
         clearNote(widget);
         var value = data.value;
@@ -279,17 +275,16 @@
   }
   function loadWidget(widget) {
     var widgetTable = widget.config.table || state.table;
-    var base = apiBase(widgetTable);
-    if (widget.type === 'stat') { return loadStat(widget, base, widgetTable); }
+    if (widget.type === 'stat') { return loadStat(widget, widgetTable); }
     var canvas = document.getElementById('chart-' + widget.id);
     if (!canvas) { return; }
     if (widget.type === 'top') {
-      getJSON(base + '/top' + qsFor(widgetTable, { column: widget.config.column, limit: widget.config.limit || 10, measure: widget.config.measure }))
+      getJSON('/api/dashboard/top' + qsFor(widgetTable, { column: widget.config.column, limit: widget.config.limit || 10, measure: widget.config.measure }))
         .then(function(data) { clearNote(widget); renderTop(widget, canvas, data.rows || []); })
         .catch(function(error) { showNote(widget, error.message); });
     } else if (widget.type === 'timeseries') {
       var unit = resolveBucket(widget);
-      getJSON(base + '/timeseries' + qsFor(widgetTable, { bucket: unit, group_by: widget.config.group_by, top_groups: 6, measure: widget.config.measure }))
+      getJSON('/api/dashboard/timeseries' + qsFor(widgetTable, { bucket: unit, group_by: widget.config.group_by, top_groups: 6, measure: widget.config.measure }))
         .then(function(data) {
           // log timeseries buckets are ISO strings; the renderer wants epoch seconds
           if (isLogSource(widgetTable)) { (data.rows || []).forEach(function(row) { row.bucket = Math.floor(new Date(row.bucket).getTime() / 1000); }); }
@@ -297,7 +292,7 @@
         })
         .catch(function(error) { showNote(widget, error.message); });
     } else if (widget.type === 'countries') {
-      getJSON(base + '/countries' + qsFor(widgetTable))
+      getJSON('/api/dashboard/countries' + qsFor(widgetTable))
         .then(function(data) { renderCountries(widget, canvas, data); })
         .catch(function(error) { showNote(widget, error.message); });
     }
@@ -382,8 +377,7 @@
   function loadMeta(kind, source) {
     var cache = metaCache[kind];
     if (cache[source]) { return Promise.resolve(cache[source]); }
-    var key = isLogSource(source) ? 'source' : 'table';
-    return getJSON(apiBase(source) + '/' + kind + '?' + key + '=' + encodeURIComponent(source)).then(function(data) {
+    return getJSON('/api/dashboard/' + kind + '?table=' + encodeURIComponent(source)).then(function(data) {
       cache[source] = data[kind] || []; return cache[source];
     });
   }

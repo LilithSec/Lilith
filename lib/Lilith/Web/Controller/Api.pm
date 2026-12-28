@@ -3,7 +3,6 @@ package Lilith::Web::Controller::Api;
 use Mojo::Base 'Mojolicious::Controller';
 use Net::DNS                      ();
 use IO::Select                    ();
-use Mojo::IOLoop                  ();
 use Lilith::Shodan                ();
 use Mojo::JSON                    qw(decode_json);
 use Time::Piece                   ();
@@ -39,23 +38,19 @@ sub virani_sets {
 		return $self->render_error('virani client unavailable');
 	}
 
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
+	return $self->in_subprocess(
 		sub { return $client->get_sets; },    # raw JSON, dies on failure
 		sub {
-			my ( $subprocess, $err, $raw ) = @_;
-			if ($err) {
-				return $self->render_error( 'set lookup failed: ' . $err, 502 );
-			}
+			my ($raw) = @_;
 			my $data = eval { decode_json($raw) };
 			if ( $@ || ref $data ne 'HASH' ) {
 				return $self->render_error( 'unparsable set list', 502 );
 			}
 			my @sets = ( ref $data->{sets} eq 'HASH' ) ? ( sort keys %{ $data->{sets} } ) : ();
-			$self->render( json => { sets => \@sets, default_set => $data->{default_set} } );
+			return $self->render( json => { sets => \@sets, default_set => $data->{default_set} } );
 		},
+		sub { return $self->render_error( 'set lookup failed: ' . $_[0], 502 ); },
 	);
-	return;
 } ## end sub virani_sets
 
 # The preamble every virani_search_enable-gated action shares: the feature
@@ -177,8 +172,7 @@ sub virani_cached_list {
 
 	my ($client) = $self->_virani_search_client( json => 1 ) or return;
 
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
+	return $self->in_subprocess(
 		sub {
 			my $list = decode_json( $client->list_cached );
 			return [] unless ref $list eq 'ARRAY';
@@ -203,18 +197,9 @@ sub virani_cached_list {
 			} ## end for my $item (@sorted)
 			return \@sorted;
 		},
-		sub {
-			my ( $subprocess, $err, $list ) = @_;
-			if ($err) {
-				return $self->render_error( 'cached list lookup failed: ' . $err, 502 );
-			}
-			if ( ref $list ne 'ARRAY' ) {
-				return $self->render_error( 'cached list lookup returned no data', 502 );
-			}
-			$self->render( json => { cached => $list } );
-		},
+		sub { return $self->render( json => { cached => $_[0] } ); },
+		sub { return $self->render_error( 'cached list lookup failed: ' . $_[0], 502 ); },
 	);
-	return;
 } ## end sub virani_cached_list
 
 =head2 virani_cached_pcap
@@ -255,21 +240,17 @@ sub virani_cached_meta {
 		return $self->render( text => 'invalid cache id', status => 400 );
 	}
 
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
-		sub { return $client->fetch_cached( id => $id, meta_only => 1 ); },    # raw JSON, dies on failure
+	return $self->in_subprocess(
+		# raw JSON, dies on failure
+		sub { return $client->fetch_cached( id => $id, meta_only => 1 ) // die("no metadata\n"); },
 		sub {
-			my ( $subprocess, $err, $raw ) = @_;
-			if ( $err || !defined $raw ) {
-				chomp( my $why = ( $err // 'no metadata' ) );
-				return $self->render( text => 'metadata fetch failed: ' . $why, status => 502 );
-			}
+			my ($raw) = @_;
 			$self->res->headers->content_type('application/json');
 			$self->res->headers->content_disposition( 'attachment; filename="virani-cached-' . $id . '.json"' );
-			$self->render( data => $raw );
+			return $self->render( data => $raw );
 		},
+		sub { return $self->render( text => 'metadata fetch failed: ' . $_[0], status => 502 ); },
 	);
-	return;
 } ## end sub virani_cached_meta
 
 # Start an external command, giving back a sub that waits for it and returns what
@@ -356,14 +337,10 @@ sub ipinfo {
 	# way, so this only decides whether the Shodan section costs an API call.
 	my $cached_shodan = $self->_shodan_cache_get($ip);
 
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
+	return $self->in_subprocess(
 		sub { return $self->_ipinfo_gather( $ip, $cached_shodan ); },
 		sub {
-			my ( $subprocess, $err, $result ) = @_;
-			if ( $err || ref $result ne 'HASH' ) {
-				return $self->render( json => { ip => $ip, error => 'lookup failed' }, status => 500 );
-			}
+			my ($result) = @_;
 
 			# Shodan's own response rides back from the subprocess only so it can
 			# be cached here in the parent; the browser is sent the normalized
@@ -379,10 +356,10 @@ sub ipinfo {
 			$self->_cvedb_annotate( $result->{shodan} );
 			$self->_shodan_expiry_callouts( $result->{shodan} );
 
-			$self->render_json_or_html( 'lookup/ip', $result );
+			return $self->render_json_or_html( 'lookup/ip', $result );
 		},
+		sub { return $self->render( json => { ip => $ip, error => 'lookup failed' }, status => 500 ); },
 	);
-	return;
 } ## end sub ipinfo
 
 # The cached Shodan response for an address, or undef when there is not a usable
@@ -714,27 +691,13 @@ sub shodan_neighborhood {
 	}
 
 	my $api_key = $self->shodan_api_key;
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
+	return $self->in_subprocess(
 		sub {
 			my ( $near, $error, $capped ) = Lilith::Shodan::neighborhood_count( $org, $fingerprints, $api_key );
 			return { near => $near, error => $error, capped => $capped };
 		},
 		sub {
-			my ( $subprocess, $err, $result ) = @_;
-			if ( $err || ref $result ne 'HASH' ) {
-				return $self->render_json_or_html(
-					'lookup/neighborhood',
-					{
-						ip             => $ip,
-						available      => 1,
-						local          => $local,
-						shodan_enabled => 1,
-						shodan_error   => 'neighborhood count failed',
-					}
-				);
-			} ## end if ( $err || ref $result ne 'HASH' )
-
+			my ($result) = @_;
 			return $self->render_json_or_html(
 				'lookup/neighborhood',
 				{
@@ -748,9 +711,19 @@ sub shodan_neighborhood {
 				}
 			);
 		},
+		sub {
+			return $self->render_json_or_html(
+				'lookup/neighborhood',
+				{
+					ip             => $ip,
+					available      => 1,
+					local          => $local,
+					shodan_enabled => 1,
+					shodan_error   => 'neighborhood count failed',
+				}
+			);
+		},
 	);
-
-	return;
 } ## end sub shodan_neighborhood
 
 # Everything the IP info modal shows, gathered in one go: reverse DNS, whois,
@@ -1045,14 +1018,10 @@ sub domaininfo {
 		}
 	}
 
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
+	return $self->in_subprocess(
 		sub { return $self->_domaininfo_gather($domain); },
 		sub {
-			my ( $subprocess, $err, $result ) = @_;
-			if ( $err || ref $result ne 'HASH' ) {
-				return $self->render( json => { domain => $domain, error => 'lookup failed' }, status => 500 );
-			}
+			my ($result) = @_;
 			if ( $cache_on && $ttl > 0 ) {
 				my $cache = $self->domaininfo_cache;
 				my $now   = time();
@@ -1061,10 +1030,10 @@ sub domaininfo {
 				}
 				$cache->{$domain} = { time => $now, data => $result };
 			}
-			$self->render_json_or_html( 'lookup/domain', $result );
+			return $self->render_json_or_html( 'lookup/domain', $result );
 		},
+		sub { return $self->render( json => { domain => $domain, error => 'lookup failed' }, status => 500 ); },
 	);
-	return;
 } ## end sub domaininfo
 
 # Everything the domain info panel shows, gathered in one pass: ten kinds of DNS
@@ -1172,22 +1141,16 @@ sub httpsinfo {
 		return $self->render_error('Invalid port');
 	}
 
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
-		sub { return _httpsinfo_gather( $domain, $port ) },
+	return $self->in_subprocess(
+		sub { return _httpsinfo_gather( $domain, $port ); },
+		sub { return $self->render_json_or_html( 'lookup/https', $_[0] ); },
 		sub {
-			my ( $subprocess, $err, $result ) = @_;
-			if ( $err || ref $result ne 'HASH' ) {
-				chomp( my $why = ( $err // 'lookup failed' ) );
-				return $self->render(
-					json   => { domain => $domain, error => 'httpsinfo failed: ' . $why },
-					status => 500
-				);
-			}
-			$self->render_json_or_html( 'lookup/https', $result );
+			return $self->render(
+				json   => { domain => $domain, error => 'httpsinfo failed: ' . $_[0] },
+				status => 500
+			);
 		},
 	);
-	return;
 } ## end sub httpsinfo
 
 # Milliseconds elapsed since a high resolution timestamp, for the per-phase
@@ -1451,22 +1414,16 @@ sub mailinfo {
 		$selector = undef;
 	}
 
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
-		sub { return _mailinfo_gather( $domain, $ip, $selector ) },
+	return $self->in_subprocess(
+		sub { return _mailinfo_gather( $domain, $ip, $selector ); },
+		sub { return $self->render_json_or_html( 'lookup/mail', $_[0] ); },
 		sub {
-			my ( $subprocess, $err, $result ) = @_;
-			if ( $err || ref $result ne 'HASH' ) {
-				chomp( my $why = ( $err // 'lookup failed' ) );
-				return $self->render(
-					json   => { domain => $domain, error => 'mailinfo failed: ' . $why },
-					status => 500
-				);
-			}
-			$self->render_json_or_html( 'lookup/mail', $result );
+			return $self->render(
+				json   => { domain => $domain, error => 'mailinfo failed: ' . $_[0] },
+				status => 500
+			);
 		},
 	);
-	return;
 } ## end sub mailinfo
 
 # The whole mail authentication picture for a domain in one structure: where

@@ -1,15 +1,14 @@
 package Lilith::Web::Controller::Event;
 
 use Mojo::Base 'Mojolicious::Controller';
-use JSON               qw(decode_json);
-use MIME::Base64       qw(decode_base64);
-use File::Temp         ();
-use Mojo::IOLoop       ();
-use URI::Escape        qw(uri_escape);
-use Lilith             ();
-use Lilith::Shodan     ();
-use Lilith::CVEDB      ();
-use Lilith::DBUtil     qw(decode_json_text parse_db_timestamp);
+use JSON           qw(decode_json);
+use MIME::Base64   qw(decode_base64);
+use File::Temp     ();
+use URI::Escape    qw(uri_escape);
+use Lilith         ();
+use Lilith::Shodan ();
+use Lilith::CVEDB  ();
+use Lilith::DBUtil qw(decode_json_text parse_db_timestamp);
 
 =head1 NAME
 
@@ -777,8 +776,7 @@ sub cape_results {
 	my $web_report_url
 		= ( defined $endpoint->{web_url} ) ? $endpoint->{web_url} . '/analysis/' . $task . '/' : undef;
 
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
+	return $self->in_subprocess(
 		sub {
 			my $ua = _results_ua($endpoint);
 
@@ -810,17 +808,12 @@ sub cape_results {
 			};
 		},
 		sub {
-			my ( $subprocess, $err, $result ) = @_;
-			if ( $err || !$result ) {
-				return $self->render_error( 'cape results fetch failed: ' . ( defined $err ? $err : 'no data' ),
-					502 );
-			}
+			my ($result) = @_;
 			$result->{web_report_url} = $web_report_url if defined $web_report_url;
 			return $self->render_json_or_html( 'event/_cape_results', $result );
 		},
+		sub { return $self->render_error( 'cape results fetch failed: ' . $_[0], 502 ); },
 	);
-
-	return;
 } ## end sub cape_results
 
 # What the HTML reports may do. CAPE puts some of what it got out of a sample in them
@@ -875,28 +868,22 @@ sub cape_result {
 		$url .= '?apikey=' . uri_escape( $endpoint->{apikey} );
 	}
 
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
+	return $self->in_subprocess(
 		sub {
 			my $res = _results_ua($endpoint)->get($url);
 			die 'upstream ' . $res->status_line . "\n" unless $res->is_success;
 			return { content_type => scalar $res->header('Content-Type'), body => $res->content };
 		},
 		sub {
-			my ( $subprocess, $err, $result ) = @_;
-			if ( $err || !$result ) {
-				chomp( my $why = ( defined $err ? $err : 'no data' ) );
-				return $self->render( text => 'result fetch failed: ' . $why, status => 502 );
-			}
+			my ($result) = @_;
 			$self->res->headers->content_type( $result->{content_type} || 'application/octet-stream' );
 			if ( $subpath =~ /\.html$/ ) {
 				$self->res->headers->content_security_policy($REPORT_POLICY);
 			}
 			return $self->render( data => $result->{body} );
 		},
+		sub { return $self->render( text => 'result fetch failed: ' . $_[0], status => 502 ); },
 	);
-
-	return;
 } ## end sub cape_result
 
 # Fetch one event by table and id, with its raw EVE record decoded so the page

@@ -176,161 +176,6 @@ sub view {
 	return;
 } ## end sub view
 
-=head2 stat
-
-C<GET /api/logs/stat?metric=&column=> -- a single number for a stat (text)
-widget, as C<< { value, label } >>. C<metric> is C<total>, C<distinct> (of
-C<column>), or C<busiest> (the top value of C<column>).
-
-=cut
-
-sub stat {
-	my $self = shift;
-	my ( $source, $mins, @range ) = $self->_dparams;
-	my $metric = $self->param('metric') // 'total';
-	my $column = $self->param('column');
-
-	return $self->_ljson(
-		sub {
-			my $r = shift;
-			if ( $metric eq 'distinct' ) {
-				return {
-					value => $r->distinct( source => $source, column => $column, go_back_minutes => $mins, @range ),
-					label => 'Unique ' . ( $column // '' ),
-				};
-			}
-			if ( $metric eq 'busiest' ) {
-				my $rows
-					= $r->top( source => $source, column => $column, limit => 1, go_back_minutes => $mins, @range );
-				my $busiest = $rows->[0];
-				return {
-					value => ( $busiest ? $busiest->{value} . ' (' . $busiest->{count} . ')' : undef ),
-					label => 'Busiest ' . ( $column // '' ),
-				};
-			}
-			return {
-				value => $r->total( source => $source, go_back_minutes => $mins, @range ),
-				label => 'Total rows'
-			};
-		}
-	);
-} ## end sub stat
-
-=head2 top
-
-C<GET /api/logs/top?column=&limit=&measure=> -- the top values of a dimension,
-as C<< { rows => [ { value, count }, ... ] } >>. C<measure> (default count)
-selects what C<count> holds.
-
-=cut
-
-sub top {
-	my $self = shift;
-	my ( $source, $mins, @range ) = $self->_dparams;
-	my $column  = $self->param('column');
-	my $limit   = $self->param('limit');
-	my $measure = $self->param('measure');
-	return $self->_ljson(
-		sub {
-			my $r    = shift;
-			my $rows = $r->top(
-				source          => $source,
-				column          => $column,
-				go_back_minutes => $mins,
-				@range,
-				( defined $limit   && $limit ne ''   ? ( limit   => $limit )   : () ),
-				( defined $measure && $measure ne '' ? ( measure => $measure ) : () ),
-			);
-			return { rows => $rows };
-		}
-	);
-} ## end sub top
-
-=head2 timeseries
-
-C<GET /api/logs/timeseries?bucket=&group_by=&measure=> -- counts bucketed over
-time, as C<< { rows, bucket, grouped } >>. With C<group_by> each row carries a
-C<group> and C<grouped> is 1 (for a stacked chart); C<bucket> is the unit
-actually used, so an C<auto> request can be labelled.
-
-=cut
-
-sub timeseries {
-	my $self = shift;
-	my ( $source, $mins, @range ) = $self->_dparams;
-	my $bucket   = $self->param('bucket');
-	my $group_by = $self->param('group_by');
-	my $measure  = $self->param('measure');
-	my $grouped  = ( defined $group_by && $group_by ne '' ) ? 1 : 0;
-	return $self->_ljson(
-		sub {
-			my $r    = shift;
-			my $rows = $r->timeseries(
-				source          => $source,
-				go_back_minutes => $mins,
-				@range,
-				( defined $bucket && $bucket ne ''   ? ( bucket   => $bucket )   : () ),
-				( $grouped                           ? ( group_by => $group_by ) : () ),
-				( defined $measure && $measure ne '' ? ( measure  => $measure )  : () ),
-			);
-			return { rows => $rows, bucket => $r->bucket( $bucket, $mins ), grouped => $grouped };
-		}
-	);
-} ## end sub timeseries
-
-=head2 countries
-
-C<GET /api/logs/countries> -- the busiest source countries for the source/window,
-resolved from the top source IPs through the GeoIP databases the web UI opens, as
-C<< { enabled => 0|1, rows => [ { country, count }, ... ] } >>. C<enabled> is 0
-(rows empty) when no MMDB is configured. Mirrors the alert dashboard's panel.
-
-=cut
-
-sub countries {
-	my $self = shift;
-	my ( $source, $mins, @range ) = $self->_dparams;
-
-	return $self->render( json => { enabled => 0, rows => [] } )
-		unless scalar @{ $self->geoip_mmdbs };
-
-	return $self->_ljson(
-		sub {
-			my $r = shift;
-			return $self->countries_from_top(
-				$r->top_ips( source => $source, go_back_minutes => $mins, limit => 500, @range ) );
-		}
-	);
-} ## end sub countries
-
-=head2 columns
-
-C<GET /api/logs/columns?source=> -- the dimensions a widget on that source may
-group/count by, as C<< { source, columns => [ ... ] } >>. Lets the alert
-dashboard's log widgets drive their config pickers, mirroring
-C</api/dashboard/columns>.
-
-=cut
-
-sub columns {
-	my $self   = shift;
-	my $source = $self->param('source') // 'syslog';
-	return $self->_ljson( sub { return { source => $source, columns => $_[0]->dims($source) }; } );
-}
-
-=head2 measures
-
-C<GET /api/logs/measures?source=> -- the measures a widget on that source may
-aggregate by, as C<< { source, measures => [ { name, label } ] } >>.
-
-=cut
-
-sub measures {
-	my $self   = shift;
-	my $source = $self->param('source') // 'syslog';
-	return $self->_ljson( sub { return { source => $source, measures => $_[0]->measures($source) }; } );
-}
-
 =head2 filter_values
 
 C<GET /api/logs/values?source=&column=> -- what a filter field's dropdown
@@ -340,22 +185,31 @@ as C<< { source, column, values => [ { value, count }, ... ] } >>. The /logs
 counterpart of C</api/search/values>.
 
 The column is not vetted here: the reader dies on one the source cannot be
-grouped by, which C<_ljson> turns into a 400 -- so a filter field whose column
-has no value list simply offers nothing and stays free text.
+grouped by, which C<render_json_or_400> turns into a 400 -- so a filter field
+whose column has no value list simply offers nothing and stays free text.
 
 =cut
 
 sub filter_values {
 	my $self = shift;
-	my ( $source, $mins, @range ) = $self->_dparams;
+
+	return $self->render_error('Allani is not configured') unless $self->allani_enabled;
+
+	my $source = $self->param('source') // 'syslog';
 	my $column = $self->param('column');
 
-	return $self->_ljson(
+	my $go_back_minutes = $self->param('go_back_minutes') // '';
+	$go_back_minutes = 1440 unless $go_back_minutes =~ /^[0-9]+$/;
+
+	# only passed on if given, the reader preferring these over go_back_minutes
+	my @range = map { $_ => $self->param($_) } grep { ( $self->param($_) // '' ) ne '' } qw( start end );
+
+	return $self->render_json_or_400(
 		sub {
-			my $rows = $_[0]->top(
+			my $rows = $self->allani->top(
 				source          => $source,
 				column          => $column,
-				go_back_minutes => $mins,
+				go_back_minutes => $go_back_minutes,
 				limit           => $VALUE_SUGGESTION_LIMIT,
 				@range,
 			);
@@ -363,65 +217,5 @@ sub filter_values {
 		}
 	);
 } ## end sub filter_values
-
-# Shared source/window parsing for the dashboard API: the source, the relative
-# window, and an absolute start/end range as a (possibly empty) list of pairs the
-# caller spreads into the reader. The source is validated by the reader (a bad
-# one dies -> 400 via _ljson), so it is passed through as-is.
-#
-# The counterpart to Lilith::Web::Controller::Dashboard's _params, for the log
-# sources rather than the alert tables. There is no GPCD exclude here -- log
-# lines have no classification -- so the extra pairs are only ever the absolute
-# range.
-#
-# Args: none beyond the controller. Everything comes off the query string:
-# 'source', 'go_back_minutes', and the optional 'start'/'end' bounds.
-#
-# Returns: the list ( $source, $minutes, %range ) -- the selector key, the
-# relative window, and the absolute bounds to spread into the reader call when
-# they were given.
-#
-#     my ( $source, $mins, @range ) = $self->_dparams;
-#     $reader->top( source => $source, go_back_minutes => $mins, @range );
-sub _dparams {
-	my $self   = shift;
-	my $source = $self->param('source') // 'syslog';
-	my $mins   = $self->param('go_back_minutes');
-	$mins = 1440 unless defined $mins && $mins =~ /^[0-9]+$/;
-
-	my @range;
-	for my $bound (qw( start end )) {
-		my $val = $self->param($bound);
-		push( @range, ( $bound => $val ) ) if defined $val && $val ne '';
-	}
-
-	return ( $source, $mins, @range );
-} ## end sub _dparams
-
-# Render whatever $code->($reader) returns as JSON, turning a reader die (bad
-# source/column, unreachable database) into a 400 with the message, and a
-# missing [allani] into a 400 rather than a 500. The shared die-to-400 logic
-# lives in the render_json_or_400 helper in Lilith::Web.
-#
-# The reader is passed to $code rather than fetched inside it, so the
-# not-configured check happens once, here, ahead of every endpoint.
-#
-# Args:
-#
-#   - $code :: code ref taking the Lilith::Allani reader and returning
-#     something JSON encodable.
-#
-# Returns: nothing meaningful; renders the JSON response -- $code's return
-# value on success, { error => 'Allani is not configured' } with a 400 when
-# there is no [allani] block, or { error => $message } with a 400 when the
-# reader died.
-#
-#     return $self->_ljson( sub { $_[0]->sources } );
-sub _ljson {
-	my ( $self, $code ) = @_;
-	return $self->render_error('Allani is not configured')
-		unless $self->allani_enabled;
-	return $self->render_json_or_400( $code, $self->allani );
-}
 
 1;

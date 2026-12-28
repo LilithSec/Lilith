@@ -251,7 +251,8 @@ reads from the log store instead of the alert tables, with that source's own
 dimensions and measures (e.g. top programs for syslog, top vhosts by Total bytes
 for http), so one board can mix alert and log graphs. The **Top values**,
 **Alerts over time**, **Source countries**, and **Stat (text)** widget types all
-work against a log source too.
+work against a log source too, other than the **Escalated** and **Shodan** stats,
+which are only for alerts.
 
 ## Recipe panels
 

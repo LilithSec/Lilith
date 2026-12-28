@@ -1,8 +1,7 @@
 package Lilith::Web::Controller::AutoEscalation;
 
 use Mojo::Base 'Mojolicious::Controller';
-use Mojo::JSON   qw(to_json);
-use Mojo::IOLoop ();
+use Mojo::JSON qw(to_json);
 
 =head1 NAME
 
@@ -231,37 +230,22 @@ sub preview {
 
 	my $rule   = $json->{rule};
 	my $lilith = $self->lilith;
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
+	return $self->in_subprocess(
 		sub {
 			# guard against a runaway regex in a rule leaf
-			my $result = eval {
-				local $SIG{ALRM} = sub { die "preview timed out\n" };
-				alarm 20;
-				my $r = $lilith->auto_escalation_preview(
-					rule            => $rule,
-					table           => $table,
-					go_back_minutes => $minutes,
-				);
-				alarm 0;
-				$r;
-			};
-			my $err = $@;
+			local $SIG{ALRM} = sub { die "preview timed out\n" };
+			alarm 20;
+			my $result = $lilith->auto_escalation_preview(
+				rule            => $rule,
+				table           => $table,
+				go_back_minutes => $minutes,
+			);
 			alarm 0;
-			return ( $err, $result );
+			return $result;
 		},
-		sub {
-			my ( $subprocess, $sp_err, $preview_err, $result ) = @_;
-			if ($sp_err) {
-				return $self->render_error( 'preview subprocess failed: ' . $sp_err, 500 );
-			}
-			if ($preview_err) {
-				return $self->render_error($preview_err);
-			}
-			$self->render( json => $result );
-		},
+		sub { return $self->render( json => $_[0] ); },
+		sub { return $self->render_error( $_[0] ); },
 	);
-	return;
 } ## end sub preview
 
 1;

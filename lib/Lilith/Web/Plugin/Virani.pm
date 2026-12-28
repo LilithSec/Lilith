@@ -1,8 +1,7 @@
 package Lilith::Web::Plugin::Virani;
 
 use Mojo::Base 'Mojolicious::Plugin';
-use File::Temp   ();
-use Mojo::IOLoop ();
+use File::Temp ();
 
 =head1 NAME
 
@@ -70,44 +69,28 @@ sub register {
 			my ( $c, $fetch_code, $download_name ) = @_;
 
 			my $tmp = File::Temp->new( SUFFIX => '.pcap' );
-			$c->wait_for_subprocess;
-			Mojo::IOLoop->subprocess(
+			return $c->in_subprocess(
 				sub {
-					my $err;
-					eval {
-						# Virani::Client fetch methods print to STDOUT; discard it.
-						local *STDOUT;
-						open( STDOUT, '>', \my $ignore ) or 1;
-						$fetch_code->( $tmp->filename );
-					};
-					$err = $@;
-					my $bytes;
-					if ( !$err && open( my $fh, '<:raw', $tmp->filename ) ) {
-						local $/;
-						$bytes = <$fh>;
-						close($fh);
-					}
-					return ( $err, $bytes );
+					# Virani::Client fetch methods print to STDOUT; discard it.
+					local *STDOUT;
+					open( STDOUT, '>', \my $ignore ) or 1;
+					$fetch_code->( $tmp->filename );
+
+					open( my $fh, '<:raw', $tmp->filename ) or return undef;
+					local $/;
+					return scalar <$fh>;
 				},
 				sub {
-					my ( $subprocess, $sp_err, $fetch_err, $bytes ) = @_;
-					undef $tmp;    # keep the temp file alive until the child has read it
-					if ($sp_err) {
-						return $c->render( text => 'PCAP subprocess failed: ' . $sp_err, status => 500 );
-					}
-					if ($fetch_err) {
-						( my $why = $fetch_err ) =~ s/\s+\z//;
-						return $c->render( text => 'PCAP fetch failed: ' . $why, status => 502 );
-					}
+					my ($bytes) = @_;
 					if ( !defined $bytes ) {
 						return $c->render( text => 'failed to read fetched PCAP', status => 500 );
 					}
 					$c->res->headers->content_type('application/vnd.tcpdump.pcap');
 					$c->res->headers->content_disposition( 'attachment; filename="' . $download_name . '"' );
-					$c->render( data => $bytes );
+					return $c->render( data => $bytes );
 				},
+				sub { return $c->render( text => 'PCAP fetch failed: ' . $_[0], status => 502 ); },
 			);
-			return;
 		}
 	);
 } ## end sub register

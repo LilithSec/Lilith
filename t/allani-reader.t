@@ -228,11 +228,11 @@ my $reader = Lilith::Allani->new( dsn => 'dbi:Pg:dbname=bogus' );
 
 {
 	is_deeply(
-		$reader->dims('syslog'),
+		$reader->columns('syslog'),
 		[qw( program facility host host_from priority )],
 		'syslog dims list default_dim first, then the rest sorted'
 	);
-	is_deeply( $reader->dims('http_all'), [], 'http_all has no aggregate dims' );
+	is_deeply( $reader->columns('http_all'), [], 'http_all has no aggregate dims' );
 
 	@MockDbh::SQL = ();
 	$reader->total( source => 'syslog', go_back_minutes => 60 );

@@ -254,34 +254,82 @@ sub startup {
 		}
 	);
 
-	# Get ready to render from a subprocess, once it is done. In place of
-	# render_later, right before starting one.
+	# Do something that blocks in a subprocess, so the server can get on with other
+	# requests meanwhile, and then answer this one with what came of it.
 	#
 	# Nothing is sent while waiting, and Mojolicious closes a connection that is
 	# idle for its inactivity timeout, 30 seconds by default. So that is off till
 	# there is something to send, the work being left to its own timeouts. It is
 	# then put back, so that a client that stops reading is still dropped.
 	#
-	# Args: none.
+	# With that off, a request that is never answered would be left waiting for good.
+	# So if $done or $failed dies, it is logged and answered with a 500.
 	#
-	# Returns: nothing.
+	# Args:
 	#
-	#     $self->wait_for_subprocess;
-	#     Mojo::IOLoop->subprocess( sub { ... }, sub { $self->render( ... ) } );
+	#   - $work :: code ref for what to do, run in the subprocess. What it returns
+	#     has to be something JSON can hold. Dies if it can not do it. A database
+	#     handle from outside of it is not to be used in it.
+	#   - $done :: code ref to render the answer, run in the parent. Called with what
+	#     $work returned.
+	#   - $failed :: code ref to render the error, run in the parent if $work died or
+	#     the subprocess did not finish. Called with why as a string, less any
+	#     trailing whitespace.
+	#
+	# Returns: nothing, right away.
+	#
+	#     return $self->in_subprocess(
+	#         sub { return $client->get_sets; },
+	#         sub { return $self->render( json => $_[0] ); },
+	#         sub { return $self->render_error( 'set lookup failed: ' . $_[0], 502 ); },
+	#     );
 	$self->helper(
-		wait_for_subprocess => sub {
-			my ($c) = @_;
+		in_subprocess => sub {
+			my ( $c, $work, $done, $failed ) = @_;
 
 			$c->render_later;
 
 			# there is none when run under something other than its own server
 			my $stream = Mojo::IOLoop->stream( $c->tx->connection // '' );
-			return unless $stream;
+			if ($stream) {
+				my $timeout = $stream->timeout;
+				$stream->timeout(0);
+				weaken($stream);
+				$c->tx->once( resume => sub { $stream->timeout($timeout) if $stream; } );
+			}
 
-			my $timeout = $stream->timeout;
-			$stream->timeout(0);
-			weaken($stream);
-			$c->tx->once( resume => sub { $stream->timeout($timeout) if $stream; } );
+			Mojo::IOLoop->subprocess(
+				sub {
+					my @results = eval { $work->(); };
+					return ( $@, @results );
+				},
+				sub {
+					my ( $subprocess, $crash, $error, @results ) = @_;
+
+					# all Mojo has for one that was killed is that there was no JSON to read
+					$error = 'subprocess failed: ' . $crash if $crash;
+
+					# kept till now, as any temp file it uses is removed along with it
+					undef $work;
+
+					my $answered = eval {
+						if ($error) {
+							$error =~ s/\s+\z//;
+							$failed->($error);
+						} else {
+							$done->(@results);
+						}
+						1;
+					};
+
+					# there is no transaction left if the client has gone away
+					return if $answered || !$c->tx;
+
+					$c->app->log->error( 'answering ' . $c->req->url->path . ' failed: ' . $@ );
+					$c->render_error( 'could not show the result, see the log for why', 500 );
+					return;
+				}
+			);
 			return;
 		}
 	);
@@ -301,7 +349,7 @@ sub startup {
 
 	# Render whatever $code->(@code_args) returns as JSON, turning a die (bad
 	# column/source, unreachable database, ...) into a 400 with the message.
-	# Shared by the dashboard and logs JSON APIs.
+	# Shared by the JSON APIs.
 	$self->helper(
 		render_json_or_400 => sub {
 			my ( $controller, $code, @code_args ) = @_;
@@ -485,12 +533,6 @@ sub startup {
 	$r->get('/shodan')->to('shodan#index');
 	$r->get('/api/shodan/values')->to('shodan#filter_values');
 	$r->get('/logs')->to('logs#index');
-	$r->get('/api/logs/stat')->to('logs#stat');
-	$r->get('/api/logs/top')->to('logs#top');
-	$r->get('/api/logs/timeseries')->to('logs#timeseries');
-	$r->get('/api/logs/countries')->to('logs#countries');
-	$r->get('/api/logs/columns')->to('logs#columns');
-	$r->get('/api/logs/measures')->to('logs#measures');
 	$r->get('/api/logs/values')->to('logs#filter_values');
 	$r->get('/logs/:source/:id')->to('logs#view');
 	$r->get('/api/ipinfo/*ip')->to('api#ipinfo');

@@ -1,8 +1,7 @@
 package Lilith::Web::Controller::Escalation;
 
 use Mojo::Base 'Mojolicious::Controller';
-use Mojo::JSON   qw(to_json);
-use Mojo::IOLoop ();
+use Mojo::JSON     qw(to_json);
 use Lilith::DBUtil qw(decode_json_text);
 
 =head1 NAME
@@ -225,24 +224,11 @@ sub target_test {
 	}
 
 	my $lilith = $self->lilith;
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
-		sub {
-			my $payload = eval { $lilith->escalation_test( id => $id ); };
-			return ( $@, $payload );
-		},
-		sub {
-			my ( $subprocess, $sp_err, $test_err, $payload ) = @_;
-			if ($sp_err) {
-				return $self->render_error( 'test subprocess failed: ' . $sp_err, 500 );
-			}
-			if ($test_err) {
-				return $self->render_error( $test_err, 502 );
-			}
-			$self->render( json => { ok => 1, payload => $payload } );
-		},
+	return $self->in_subprocess(
+		sub { return scalar $lilith->escalation_test( id => $id ); },
+		sub { return $self->render( json => { ok => 1, payload => $_[0] } ); },
+		sub { return $self->render_error( $_[0], 502 ); },
 	);
-	return;
 } ## end sub target_test
 
 =head2 escalate
@@ -286,32 +272,19 @@ sub escalate {
 	my $requested_by = $json->{requested_by};
 
 	my $lilith = $self->lilith;
-	$self->wait_for_subprocess;
-	Mojo::IOLoop->subprocess(
+	return $self->in_subprocess(
 		sub {
-			my $results = eval {
-				$lilith->escalate(
-					table        => $table,
-					id           => $id,
-					target_ids   => $target_ids,
-					note         => $note,
-					requested_by => $requested_by,
-				);
-			};
-			return ( $@, $results );
+			return $lilith->escalate(
+				table        => $table,
+				id           => $id,
+				target_ids   => $target_ids,
+				note         => $note,
+				requested_by => $requested_by,
+			);
 		},
-		sub {
-			my ( $subprocess, $sp_err, $esc_err, $results ) = @_;
-			if ($sp_err) {
-				return $self->render_error( 'escalate subprocess failed: ' . $sp_err, 500 );
-			}
-			if ($esc_err) {
-				return $self->render_error($esc_err);
-			}
-			$self->render_json_or_html( 'event/_escalate_results', { results => $results } );
-		},
+		sub { return $self->render_json_or_html( 'event/_escalate_results', { results => $_[0] } ); },
+		sub { return $self->render_error( $_[0] ); },
 	);
-	return;
 } ## end sub escalate
 
 =head2 history
