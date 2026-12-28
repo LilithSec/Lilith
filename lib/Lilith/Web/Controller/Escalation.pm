@@ -27,9 +27,10 @@ an update means "keep the current value".
 
 =cut
 
-# write tier gate: the require_escalation_manage helper in Lilith::Web (which
-# documents the two refusal tiers), bound to this controller's management flag
-# and refusal message. Renders the refusal and returns 0, so a caller reads as
+# write tier gate: the require_escalation_manage helper in
+# Lilith::Web::Plugin::Escalation (which documents the two refusal tiers), bound
+# to this controller's management flag and refusal message. Renders the refusal
+# and returns 0, so a caller reads as
 #
 #     return unless $self->_require_manage;
 sub _require_manage {

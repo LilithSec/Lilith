@@ -143,6 +143,12 @@ src_bin/lilith
 src_bin/mojo_lilith
 src_bin/mojo_lilith_receiver
 lib/Lilith/Web.pm
+lib/Lilith/Web/Plugin/Baphomet.pm
+lib/Lilith/Web/Plugin/Cape.pm
+lib/Lilith/Web/Plugin/Escalation.pm
+lib/Lilith/Web/Plugin/GeoIP.pm
+lib/Lilith/Web/Plugin/Shodan.pm
+lib/Lilith/Web/Plugin/Virani.pm
 lib/Lilith/Web/Controller/Api.pm
 lib/Lilith/Web/Controller/AutoEscalation.pm
 lib/Lilith/Web/Controller/Dashboard.pm
