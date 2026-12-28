@@ -2,8 +2,8 @@
  * Small helpers shared by the Lilith pages and the other /js modules.
  *
  * These were previously copy pasted into the inline <script> of each template —
- * the JSON fetch/unwrap dance, the base64 download, the key/value detail row,
- * and the number/size/time formatters all existed in three or four places.
+ * the JSON fetch/unwrap dance, the base64 download, and the
+ * number/size/time formatters all existed in three or four places.
  *
  * Everything hangs off window.LilithUtil.
  */
@@ -54,45 +54,6 @@
     cellEl.textContent = (text == null ? '' : text);
     if (cssClass) { cellEl.className = cssClass; }
     return cellEl;
-  }
-
-  // One label/value row of a detail table. Skips blank values entirely, so
-  // callers can list every possible field and let the absent ones drop out.
-  // An empty list counts as blank, since a field the source had nothing for
-  // arrives as one just as often as it arrives missing. A DOM node value is
-  // appended as-is, for the rows whose value is a link.
-  function kvRow(tbody, label, value, cssClass) {
-    if (value === undefined || value === null || value === '') { return; }
-    if (Array.isArray(value) && !value.length) { return; }
-    var row = document.createElement('tr');
-    var headerCell = document.createElement('th');
-    headerCell.className = 'text-muted fw-normal ps-0 kv-key';
-    headerCell.textContent = label;
-    var valueCell = document.createElement('td');
-    valueCell.className = 'font-monospace small kv-val' + (cssClass ? (' ' + cssClass) : '');
-    if (value instanceof Node) { valueCell.appendChild(value); }
-    else { valueCell.textContent = Array.isArray(value) ? value.join(', ') : value; }
-    row.appendChild(headerCell);
-    row.appendChild(valueCell);
-    tbody.appendChild(row);
-  }
-
-  // Replace a container's contents with a single badge; blank text clears it.
-  function badge(container, text, cssClass) {
-    container.innerHTML = '';
-    if (text === undefined || text === null || text === '') { return; }
-    var badgeEl = document.createElement('span');
-    badgeEl.className = 'badge ' + cssClass;
-    badgeEl.textContent = text;
-    container.appendChild(badgeEl);
-  }
-
-  // Append a badge without clearing, for the summary lines that stack several.
-  function appendBadge(container, text, ok) {
-    var badgeEl = document.createElement('span');
-    badgeEl.className = 'badge me-2 ' + (ok ? 'bg-success' : 'bg-danger');
-    badgeEl.textContent = text;
-    container.appendChild(badgeEl);
   }
 
   // The sent/failed/pending badge used by the escalation views.
@@ -192,7 +153,7 @@
 
   window.LilithUtil = {
     pad2: pad2, fmtTime: fmtTime, fmtSize: fmtSize, fmtNum: fmtNum, flagFor: flagFor,
-    cell: cell, kvRow: kvRow, badge: badge, appendBadge: appendBadge,
+    cell: cell,
     statusBadge: statusBadge, showStatus: showStatus,
     getJSON: getJSON, postJSON: postJSON, unwrap: unwrap, postResult: postResult,
     findById: findById, findBy: findBy,

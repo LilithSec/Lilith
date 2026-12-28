@@ -1,0 +1,62 @@
+% # The mail info popup: MX, SPF, DMARC, and DKIM. Expects $info, what
+% # /api/mailinfo sends as JSON.
+% my ( $mx, $spf, $dmarc, $dkim ) = @{$info}{qw(mx spf dmarc dkim)};
+% my $summary = $spf->{summary} || {};
+% my $keys    = $dkim->{keys} || [];
+% my $count   = sub { my ( $number, $noun ) = @_; return $number . ' ' . $noun . ( $number == 1 ? '' : 's' ) };
+% my %spf_class = ( pass => 'bg-success', fail => 'bg-danger', permerror => 'bg-danger',
+%   softfail => 'bg-warning text-dark', temperror => 'bg-warning text-dark' );
+% my %dmarc_class = ( reject => 'bg-success', quarantine => 'bg-warning text-dark' );
+% my $heading = begin
+%   my ( $title, $badge, $class ) = @_;
+<div class="mb-1"><span class="fw-semibold"><%= $title %></span>
+  <% if (defined $badge) { %><span class="badge <%= $class || 'bg-secondary' %>"><%= $badge %></span><% } %></div>
+% end
+%= include 'lookup/_error', message => $info->{error}
+%= $heading->( 'MX', @$mx ? $count->( scalar @$mx, 'record' ) : 'none' )
+%= include 'partials/_kv', rows => @$mx ? [ map { [ $_->{preference}, $_->{exchange} ] } @$mx ] : [ [ 'MX', '(none)' ] ]
+%= $heading->( 'SPF', $spf->{result} ? ( uc $spf->{result}, $spf_class{ $spf->{result} } ) : $summary->{all} )
+<%= include 'partials/_kv', rows => [
+   [ 'Record',         $spf->{record} || '(none)' ],
+   [ 'Default policy', $summary->{all} ],
+   [ 'DNS lookups',    $summary->{dns_lookups} ],
+   [ 'Mechanisms',     $summary->{mechanisms} ],
+   [ 'Modifiers',      $summary->{modifiers} ],
+   [ 'Evaluated IP',   $spf->{ip} ],
+   [ 'Identity',       $spf->{identity} ],
+   [ 'Result',         $spf->{result} ],
+   [ 'Explanation',    $spf->{explanation} ],
+] %>
+%= $heading->( 'DMARC', $dmarc->{p} ? ( 'p=' . $dmarc->{p}, $dmarc_class{ $dmarc->{p} } ) : $dmarc->{record} ? undef : ( 'no DMARC', 'bg-danger' ) )
+<%= include 'partials/_kv', rows => [
+   [ 'Record',                  $dmarc->{record} || $dmarc->{note} || '(none)' ],
+   [ 'Found at',                $dmarc->{found_at} ],
+   [ 'Policy (p)',              $dmarc->{p} ],
+   [ 'Subdomain policy (sp)',   $dmarc->{sp} ],
+   [ 'Percent (pct)',           $dmarc->{pct} ],
+   [ 'Aggregate reports (rua)', $dmarc->{rua} ],
+   [ 'Forensic reports (ruf)',  $dmarc->{ruf} ],
+   [ 'DKIM alignment (adkim)',  $dmarc->{adkim} ],
+   [ 'SPF alignment (aspf)',    $dmarc->{aspf} ],
+   [ 'Failure options (fo)',    $dmarc->{fo} ],
+] %>
+%= $heading->( 'DKIM', @$keys ? ( $count->( scalar @$keys, 'key' ), 'bg-success' ) : 'none found' )
+% if ($dkim->{probed}) {
+<div class="text-muted small mb-1">probed common selectors<%= @$keys ? '' : ' — none found; supply a selector if known' %></div>
+% } elsif (!@$keys) {
+<div class="text-muted small"><%= $dkim->{note} %></div>
+% }
+% for my $key (@$keys) {
+<%= include 'partials/_kv', rows => [
+   [ 'Selector',        $key->{selector} ],
+   [ 'Key type',        $key->{key_type} ],
+   [ 'Key size',        $key->{key_bits} ? "$key->{key_bits} bits" : undef ],
+   [ 'Revoked',         $key->{revoked} ? 'yes' : undef, 'text-warning' ],
+   [ 'Testing',         $key->{testing} ? 'yes' : undef ],
+   [ 'Hash algorithms', $key->{hash_algorithms} ],
+   [ 'Service types',   $key->{service_types} ],
+   [ 'Granularity',     $key->{granularity} ],
+   [ 'Notes',           $key->{notes} ],
+   [ 'Record',          $key->{record} ],
+] %>
+% }

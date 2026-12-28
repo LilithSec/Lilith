@@ -70,10 +70,14 @@ pre.raw-json { max-height: 600px; overflow-y: auto; font-size: 0.78em; backgroun
 /* The small "?" button that opens the IP / Domain info modal (partials/_info_btn). */
 .info-btn { font-size: 0.65rem; line-height: 1.2; }
 
-/* The label/value rows LilithUtil.kvRow builds (the lookup modals and the
+/* The label/value rows partials/_kv makes (the lookup popup and the
    Shodan service blocks). */
 .kv-key { width: 170px; white-space: nowrap; }
 .kv-val { word-break: break-all; }
+
+/* long text, and long lists, in the lookup popup */
+.lookup-text { white-space: pre-wrap; max-height: 400px; overflow-y: auto; }
+.lookup-scroll { max-height: 200px; overflow-y: auto; }
 
 /* The key column of the event view's protocol detail tables. */
 .event-proto-table th { width: 180px; }

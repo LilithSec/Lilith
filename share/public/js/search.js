@@ -129,11 +129,6 @@ function initResults() {
   });
 
   LilithTable.initSort(document.querySelector('#search-results table.table'));
-
-  // The IP info modal + lookup lives in the layout; just wire the buttons.
-  document.querySelectorAll('#search-results .ip-info-btn').forEach(function(el) {
-    el.addEventListener('click', function() { window.showIpInfo(this.dataset.ip); });
-  });
 }
 
 document.addEventListener('DOMContentLoaded', function() {

@@ -1,0 +1,49 @@
+% # How an address compares to the other hosts in the cache, and on Shodan when
+% # that is turned on. Expects $info, what /api/shodan/neighborhood sends as JSON.
+% # Nothing is shown when there is nothing cached for the address.
+% return '' unless $info->{available};
+%
+% my $local  = $info->{local}  || {};
+% my $shodan = $info->{shodan} || {};
+% my $cache_url  = sub { return url_for('/shodan')->query(@_) };
+% my $shodan_url = sub { return url_for('https://www.shodan.io/search')->query( query => $_[0] ) };
+% my $shorten    = sub { return length( $_[0] ) > 16 ? substr( $_[0], 0, 13 ) . '…' : $_[0] };
+%
+% # Lines are [ what, how many, url ], and chips are a label and a list of the same.
+% my ( @cache_lines, @cache_chips, @shodan_lines, @shodan_chips );
+%
+% if (my $org = $local->{org}) {
+%   push @cache_lines, [ 'Org: ' . $org->{value}, $org->{count}, $cache_url->( org => $org->{value} ) ];
+% }
+% for my $print (@{ $local->{fingerprints} || [] }) {
+%   push @cache_lines, [ $print->{label} . ' ' . $shorten->( $print->{value} ), $print->{count},
+%     $cache_url->( $print->{filter} => $print->{value} ) ];
+% }
+% for my $kind ([ ports => 'port' ], [ products => 'product' ], [ tags => 'tag' ], [ cves => 'cve', 'CVEs' ]) {
+%   my ( $key, $filter, $label ) = @$kind;
+%   my @items = map { [ $shorten->( $_->{value} ), $_->{count}, $cache_url->( $filter => $_->{value} ) ] } @{ $local->{$key} || [] };
+%   push @cache_chips, [ $label // $key, \@items ] if @items;
+% }
+%
+% if (my $org = $shodan->{org}) {
+%   my $in_org = 'org:"' . $org->{query} . '"';
+%   push @shodan_lines, [ 'Org: ' . $org->{query}, $org->{total}, $shodan_url->($in_org) ];
+%   for my $kind ([ ports => 'port:%s' ], [ products => 'product:"%s"' ], [ vulns => 'vuln:%s', 'CVEs' ]) {
+%     my ( $key, $facet, $label ) = @$kind;
+%     my @items = map { [ $shorten->( $_->{value} ), $_->{count}, $shodan_url->( $in_org . ' ' . sprintf( $facet, $_->{value} ) ) ] } @{ $org->{$key} || [] };
+%     push @shodan_chips, [ $label // $key, \@items ] if @items;
+%   }
+% }
+% # none of them having it is not worth a line
+% for my $print (grep { $_->{total} } @{ $shodan->{fingerprints} || [] }) {
+%   push @shodan_lines, [ $print->{label} . ' ' . $shorten->( $print->{value} ), $print->{total},
+%     $shodan_url->( $print->{filter} . ':' . $print->{value} ) ];
+% }
+% my $uncounted = $info->{shodan_capped};
+%
+% if (@cache_lines || @cache_chips || @shodan_lines || @shodan_chips || $info->{shodan_error}) {
+<span class="text-muted small fw-semibold">Neighborhood</span>
+%= include 'lookup/_neighborhood_block', title => 'In our cache', lines => \@cache_lines, chips => \@cache_chips
+%= include 'lookup/_neighborhood_block', title => 'On Shodan', lines => \@shodan_lines, chips => \@shodan_chips, note => $uncounted ? "$uncounted more fingerprint" . ( $uncounted == 1 ? '' : 's' ) . ' not counted' : ''
+%= include 'lookup/_error', message => $info->{shodan_error}
+% }

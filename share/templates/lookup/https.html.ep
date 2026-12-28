@@ -1,0 +1,39 @@
+% # The HTTPS info popup. Expects $info, what /api/httpsinfo sends as JSON.
+% my $cert = $info->{cert} || {};
+% my $ms   = sub { my $value = $info->{ $_[0] }; return defined $value ? "$value ms" : undef };
+%= include 'lookup/_error', message => $info->{error}
+<div class="mb-2">
+  % if (defined $info->{valid}) {
+  <span class="badge me-2 <%= $info->{valid} ? 'bg-success' : 'bg-danger' %>"><%= $info->{valid} ? 'Certificate valid' : 'Certificate INVALID' %></span>
+  % }
+  % if (defined $info->{expired}) {
+  <span class="badge me-2 <%= $info->{expired} ? 'bg-danger' : 'bg-success' %>"><%= $info->{expired} ? 'EXPIRED' : 'Not expired' %></span>
+  % }
+</div>
+<%= include 'partials/_kv', rows => [
+   [ 'HTTP status', join( ' ', grep { defined } $info->{http_status} // '(no response)', $info->{http_reason} ) ],
+   [ 'Redirects to',  $info->{redirect_to} ],
+   [ 'TCP connect',   $ms->('tcp_connect_ms') ],
+   [ 'TLS handshake', $ms->('tls_handshake_ms') ],
+   [ 'Response',      $ms->('response_ms') ],
+   [ 'Total',         $ms->('total_ms') ],
+   [ 'Note', $info->{timed_out}   ? 'timed out (5s limit)'         : undef, 'text-warning' ],
+   [ 'Note', $info->{read_capped} ? 'response truncated at 512 KB' : undef, 'text-warning' ],
+] %>
+% if (%$cert) {
+<span class="text-muted small fw-semibold">Certificate</span>
+<%= include 'partials/_kv', rows => [
+   [ 'Common name',         $cert->{cn} ],
+   [ 'Subject',             $cert->{subject} ],
+   [ 'Issuer',              $cert->{issuer} ],
+   [ 'SANs',                $cert->{sans} ],
+   [ 'Not before',          $cert->{not_before} ],
+   [ 'Not after',           $cert->{not_after} ],
+   [ 'Serial',              $cert->{serial} ],
+   [ 'Version',             $cert->{version} ? 'v' . $cert->{version} : undef ],
+   [ 'Signature alg',       $cert->{sig_alg} ],
+   [ 'SHA-1 fingerprint',   $cert->{fp_sha1} ],
+   [ 'SHA-256 fingerprint', $cert->{fp_sha256} ],
+   [ 'Validation error',    $info->{valid_error}, 'text-warning' ],
+] %>
+% }

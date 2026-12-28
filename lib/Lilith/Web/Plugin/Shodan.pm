@@ -63,13 +63,10 @@ sub register {
 	# in Lilith::Shodan because the shodan_cache command has to apply the same one.
 	$app->helper( shodan_source => sub { Lilith::Shodan::source( $_[0]->shodan_api_key ) } );
 
-	# The Bootstrap class for one Shodan tag on a results table IP cell. Only the
-	# tags that change what an alert means are colored; everything else Shodan
-	# tags a host with is descriptive (cloud, cdn, starttls, ...) and stays grey.
-	#
-	# The IP info modal keeps its own copy of this map in lilith-lookup.js,
-	# because it renders in the browser from JSON rather than here. The two are
-	# meant to agree; change both.
+	# The Bootstrap class for one Shodan tag on a results table IP cell or in
+	# the IP info popup. Only the tags that change what an alert means are colored;
+	# everything else Shodan tags a host with is descriptive (cloud, cdn, starttls,
+	# ...) and stays grey.
 	my %shodan_tag_class = (
 		compromised  => 'bg-danger',
 		malware      => 'bg-danger',

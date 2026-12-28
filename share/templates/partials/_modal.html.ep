@@ -1,7 +1,7 @@
 % # Bootstrap dark modal shell, shared by every modal in the UI. Include it with
 % # a body block, and a footer block when the modal has one:
-% #   %= include 'partials/_modal', id => 'ipinfo-modal', title => 'IP Info',
-% #       dialog => 'modal-lg modal-dialog-scrollable', title_id => 'ipinfo-modal-title',
+% #   %= include 'partials/_modal', id => 'rule-modal', title => 'Add Rule',
+% #       dialog => 'modal-lg modal-dialog-scrollable', title_id => 'rule-modal-title',
 % #       body => begin
 % #   ...markup...
 % #   % end

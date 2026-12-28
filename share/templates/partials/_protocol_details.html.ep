@@ -1,0 +1,38 @@
+% # The event's protocol card: every field the EVE has for it. Expects $eve, the
+% # hash the protocol's is in, $app_proto, and a $footer with any buttons.
+% #
+% # The fields are under the protocol's name, with FTP and SMTP having some under a
+% # second one. That one's are shown with it in front, e.g. email.subject.
+% ( my $proto_key = lc $app_proto ) =~ s/-/_/g;
+% my %second_key = ( ftp => 'ftp_data', smtp => 'email' );
+% my @keys = grep { defined && ref $eve->{$_} eq 'HASH' } $proto_key, $second_key{$proto_key};
+% if (@keys) {
+%= include 'partials/_card', title => uc($app_proto) . ' Details', body_class => 'p-0', footer => $footer, body => begin
+<table class="table table-dark table-sm table-bordered mb-0 event-proto-table">
+  <tbody>
+    % for my $field (map { flat_fields( $eve->{$_}, $_ eq $proto_key ? '' : $_ ) } @keys) {
+    %   my ( $name, @values ) = @$field;
+    <tr>
+      <th class="text-muted ps-3"><%= $name %></th>
+      <td class="font-monospace">
+        % for my $value (@values) {
+        %   # the domain in it to offer a lookup of, for the fields with one
+        %   my $domain;
+        %   if ($name =~ /(?:^|\.)(?:hostname|sni|rrname|mail_from|rcpt_to)\z/) {
+        %     ( $domain = $value ) =~ s/\A.*@|[<>]//g;
+        %   } elsif ($name eq 'queries') {
+        %     ($domain) = $value =~ /(?:^| )rrname=(\S+)/;
+        %   }
+        <div><%= $value %>
+          % if (defined $domain && $domain ne '') {
+          <%= include 'partials/_info_btn', kind => 'domain', value => $domain, extra_class => 'ms-1' %>
+          % }
+        </div>
+        % }
+      </td>
+    </tr>
+    % }
+  </tbody>
+</table>
+% end
+% }

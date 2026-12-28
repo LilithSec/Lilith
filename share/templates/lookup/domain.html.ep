@@ -1,0 +1,19 @@
+% # The domain info popup. Expects $info, what /api/domaininfo sends as JSON.
+% my $dns = $info->{dns} || {};
+<span class="text-muted small fw-semibold">DNS Records</span>
+<div class="font-monospace small mt-1 mb-2">
+  % for my $type (grep { $dns->{$_} } qw(A AAAA CNAME MX NS TXT SOA CAA SRV PTR)) {
+  %   for my $record (@{ $dns->{$type} }) {
+  <div><strong><%= $type %></strong> <%= $record %></div>
+  %   }
+  % }
+  <%= %$dns ? '' : '(none)' %>
+</div>
+%= include 'lookup/_error', message => $info->{dns_error}
+<span class="text-muted small fw-semibold">WHOIS<%= $info->{whois_domain} ne $info->{domain} ? " ($info->{whois_domain})" : '' %></span>
+<pre class="small mt-1 lookup-text"><%= $info->{whois} || '(none)' %></pre>
+% if ($info->{dnstracer} || $info->{dnstracer_error}) {
+<span class="text-muted small fw-semibold">dnstracer</span>
+%= include 'lookup/_error', message => $info->{dnstracer_error}
+<pre class="small mt-1 mb-0 lookup-text"><%= $info->{dnstracer} %></pre>
+% }

@@ -1,0 +1,14 @@
+% # The IP info popup. Expects $info, what /api/ipinfo sends as JSON.
+% my $geo = $info->{geo} || {};
+<span class="text-muted small fw-semibold">Reverse DNS</span>
+<div class="font-monospace small mt-1"><%= $info->{rdns} || '(none)' %></div>
+<div class="text-muted small mb-2"><%= $info->{ptr_name} ? "queried: $info->{ptr_name}" : '' %></div>
+%= include 'lookup/_error', message => $info->{rdns_error}
+% if (%$geo || $info->{geo_error}) {
+<span class="text-muted small fw-semibold">Geolocation</span>
+%= include 'partials/_kv', rows => [ map { [ $_, $geo->{$_} ] } sort keys %$geo ]
+%= include 'lookup/_error', message => $info->{geo_error}
+% }
+%= include 'lookup/_shodan', ip => $info->{ip}, shodan => $info->{shodan} || {}, shodan_error => $info->{shodan_error}
+<span class="text-muted small fw-semibold">WHOIS</span>
+<pre class="small mt-1 mb-0 lookup-text"><%= $info->{whois} || '(none)' %></pre>

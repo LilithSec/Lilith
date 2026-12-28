@@ -1,0 +1,20 @@
+% # Rows of a detail table: [ label, value, css class, link ]. Blank ones are left out.
+<table class="table table-dark table-sm table-borderless mb-2">
+  <tbody>
+    % for my $row (@$rows) {
+    %   my ( $label, $value, $class, $link ) = @$row;
+    %   $value = join( ', ', @$value ) if ref $value eq 'ARRAY';
+    %   next unless defined $value && $value ne '';
+    <tr>
+      <th class="text-muted fw-normal ps-0 kv-key"><%= $label %></th>
+      <td class="font-monospace small kv-val <%= $class // '' %>">
+        % if ($link) {
+        <a href="<%= $link %>" target="_blank" rel="noopener"><%= $value %></a>
+        % } else {
+        <%= $value %>
+        % }
+      </td>
+    </tr>
+    % }
+  </tbody>
+</table>

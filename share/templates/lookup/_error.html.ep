@@ -1,0 +1,4 @@
+% # A warning line, when $message has something in it.
+% if (defined $message && $message ne '') {
+<div class="text-warning small mb-2"><%= $message %></div>
+% }

@@ -300,11 +300,6 @@ document.addEventListener('DOMContentLoaded', function() {
     valuesQuery: valueSuggestionQuery
   });
 
-  // The IP info modal + lookup lives in the layout; just wire the buttons.
-  document.querySelectorAll('#shodan-results .ip-info-btn').forEach(function(el) {
-    el.addEventListener('click', function() { window.showIpInfo(this.dataset.ip); });
-  });
-
   // Client-side sorting on the results table's headers (shared module) --
   // a view convenience over the page, on top of the server's own order by.
   LilithTable.initSort(document.querySelector('#shodan-results table.table'));

@@ -107,6 +107,60 @@ sub startup {
 	my @classifications = sort { lc($a) cmp lc($b) } grep { $_ ne '' } keys %Lilith::class_map;
 	$self->helper( classifications => sub { \@classifications } );
 
+	# The fields of a hash of hashes and arrays, by dotted name, for showing one
+	# whose fields are not known ahead of time. What the event view shows of an
+	# event's protocol is from this.
+	#
+	# HTTP bodies are left out, being big, and having their own download buttons.
+	#
+	# Args:
+	#
+	#   - $data :: the hash ref to go through. Nothing is returned for any thing
+	#     else.
+	#   - $prefix :: what to start the names with, or '' for nothing.
+	#
+	# Returns: a list of array refs, sorted by name at each level. Each is the name
+	# and then the values, there being more than one when it is an array. A hash in
+	# an array is one value, 'key=value key=value'. Undefined ones are left out.
+	#
+	#     $c->flat_fields( { sni => 'a.example', ja3 => { hash => 'abc' } }, '' );
+	#     # ( [ 'ja3.hash', 'abc' ], [ 'sni', 'a.example' ] )
+	#
+	#     $c->flat_fields( { answers => [ { rrname => 'a.example', ttl => 5 } ] }, 'dns' );
+	#     # ( [ 'dns.answers', 'rrname=a.example ttl=5' ] )
+	$self->helper(
+		flat_fields => sub {
+			my ( $c, $data, $prefix ) = @_;
+
+			return () unless ref $data eq 'HASH';
+
+			my @fields;
+			foreach my $key ( sort grep { !/\Ahttp_(?:request|response)_body/ } keys %{$data} ) {
+				my $name  = $prefix eq '' ? $key : $prefix . '.' . $key;
+				my $value = $data->{$key};
+
+				if ( ref $value eq 'HASH' ) {
+					push( @fields, $c->flat_fields( $value, $name ) );
+					next;
+				}
+
+				my @values;
+				foreach my $item ( ref $value eq 'ARRAY' ? @{$value} : $value ) {
+					next unless defined $item;
+					if ( ref $item eq 'HASH' ) {
+						my @pairs = map { shift( @{$_} ) . '=' . join( ',', @{$_} ) } $c->flat_fields( $item, '' );
+						push( @values, join( ' ', @pairs ) );
+					} else {
+						push( @values, ref $item eq 'ARRAY' ? join( ', ', map { $_ // '' } @{$item} ) : $item );
+					}
+				}
+				push( @fields, [ $name, @values ] ) if @values;
+			} ## end foreach my $key ( sort grep { !/\Ahttp_(?:request|response)_body/...})
+
+			return @fields;
+		}
+	);
+
 	# The active filter chips shown above a page's results: one chip per filter
 	# value the current request carries, each holding the URL that drops just
 	# that value, plus the URL that drops the lot. Lets a page say what it is

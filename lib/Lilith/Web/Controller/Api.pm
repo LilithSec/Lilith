@@ -341,6 +341,28 @@ sub _run_capture {
 	return $out;
 } ## end sub _run_capture
 
+# Send the result of a lookup: as JSON, or when the html param is set, as the
+# HTML for the web UI's lookup popup. Errors are not sent via this, but as JSON
+# either way.
+#
+# Args:
+#
+#   - $template :: the template under lookup/ that shows it, e.g. 'mail'.
+#   - $info :: a hash ref of what was found, which the template gets as $info.
+#
+# Returns: what render does.
+#
+#     $self->_render_lookup( 'mail', $result );
+sub _render_lookup {
+	my ( $self, $template, $info ) = @_;
+
+	if ( !$self->param('html') ) {
+		return $self->render( json => $info );
+	}
+
+	return $self->render( 'lookup/' . $template, layout => undef, info => $info );
+}
+
 =head2 ipinfo
 
 Reverse DNS + whois + GeoIP + optional Shodan for an IP, rendered as JSON. The
@@ -397,7 +419,7 @@ sub ipinfo {
 			$self->_cvedb_annotate( $result->{shodan} );
 			$self->_shodan_expiry_callouts( $result->{shodan} );
 
-			$self->render( json => $result );
+			$self->_render_lookup( 'ip', $result );
 		},
 	);
 	return;
@@ -695,8 +717,8 @@ sub shodan_neighborhood {
 	my $ttl = $self->shodan_cache_ttl;
 	my $raw = $ttl > 0 ? eval { $self->lilith->shodan_cache_get( $ip, $self->shodan_source, $ttl ) } : undef;
 	if ( ref $raw ne 'HASH' ) {
-		return $self->render(
-			json => { ip => $ip, available => 0, reason => 'no cached Shodan record for this address yet' } );
+		return $self->_render_lookup( 'neighborhood',
+			{ ip => $ip, available => 0, reason => 'no cached Shodan record for this address yet' } );
 	}
 
 	my $info = Lilith::Shodan::normalize( $raw, $self->shodan_source, $ip );
@@ -727,8 +749,8 @@ sub shodan_neighborhood {
 	my $ask_shodan   = $self->shodan_context && $self->shodan_source eq 'api' && ( $org ne '' || @{$fingerprints} );
 
 	unless ($ask_shodan) {
-		return $self->render(
-			json => { ip => $ip, available => 1, local => $local, shodan_enabled => 0 } );
+		return $self->_render_lookup( 'neighborhood',
+			{ ip => $ip, available => 1, local => $local, shodan_enabled => 0 } );
 	}
 
 	my $api_key = $self->shodan_api_key;
@@ -741,25 +763,27 @@ sub shodan_neighborhood {
 		sub {
 			my ( $subprocess, $err, $result ) = @_;
 			if ( $err || ref $result ne 'HASH' ) {
-				return $self->render(
-					json => {
-						ip           => $ip,
-						available    => 1,
-						local        => $local,
+				return $self->_render_lookup(
+					'neighborhood',
+					{
+						ip             => $ip,
+						available      => 1,
+						local          => $local,
 						shodan_enabled => 1,
-						shodan_error => 'neighborhood count failed',
+						shodan_error   => 'neighborhood count failed',
 					}
 				);
-			}
+			} ## end if ( $err || ref $result ne 'HASH' )
 
-			return $self->render(
-				json => {
+			return $self->_render_lookup(
+				'neighborhood',
+				{
 					ip             => $ip,
 					available      => 1,
 					local          => $local,
 					shodan_enabled => 1,
 					shodan         => $result->{near},
-					shodan_error   => ( defined $result->{error} ? $result->{error} : '' ),
+					shodan_error   => ( defined $result->{error}  ? $result->{error}      : '' ),
 					shodan_capped  => ( defined $result->{capped} ? $result->{capped} + 0 : 0 ),
 				}
 			);
@@ -1103,7 +1127,7 @@ sub domaininfo {
 	if ( $cache_on && $ttl > 0 ) {
 		my $entry = $self->domaininfo_cache->{$domain};
 		if ( $entry && ( time() - $entry->{time} ) < $ttl ) {
-			return $self->render( json => { %{ $entry->{data} }, cached => 1 } );
+			return $self->_render_lookup( 'domain', { %{ $entry->{data} }, cached => 1 } );
 		}
 	}
 
@@ -1123,7 +1147,7 @@ sub domaininfo {
 				}
 				$cache->{$domain} = { time => $now, data => $result };
 			}
-			$self->render( json => $result );
+			$self->_render_lookup( 'domain', $result );
 		},
 	);
 	return;
@@ -1313,7 +1337,7 @@ sub httpsinfo {
 					status => 500
 				);
 			}
-			$self->render( json => $result );
+			$self->_render_lookup( 'https', $result );
 		},
 	);
 	return;
@@ -1592,7 +1616,7 @@ sub mailinfo {
 					status => 500
 				);
 			}
-			$self->render( json => $result );
+			$self->_render_lookup( 'mail', $result );
 		},
 	);
 	return;

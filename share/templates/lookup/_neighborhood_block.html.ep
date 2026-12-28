@@ -1,0 +1,26 @@
+% # Half of the neighborhood: the hosts in the cache, or those on Shodan. Expects
+% # $title, $lines and $chips as made in lookup/neighborhood, and optionally a $note.
+% my $note   = stash('note') // '';
+% my $commas = sub { my $count = shift; 1 while $count =~ s/^(\d+)(\d{3})/$1,$2/; return $count };
+% if (@$lines || @$chips) {
+<div class="small mt-1">
+  <div class="fw-semibold"><%= $title %></div>
+  % for my $line (@$lines) {
+  %   my ( $what, $count, $url ) = @$line;
+  <div><%= $what %> — <a href="<%= $url %>" target="_blank" rel="noopener"><%= $commas->($count) %> host<%= $count == 1 ? '' : 's' %></a></div>
+  % }
+  % for my $chip_row (@$chips) {
+  %   my ( $label, $items ) = @$chip_row;
+  <div class="mb-1">
+    <span class="text-muted me-1"><%= $label %>:</span>
+    % for my $item (@$items) {
+    %   my ( $what, $count, $url ) = @$item;
+    <a class="badge me-1 mb-1 bg-secondary text-decoration-none" href="<%= $url %>" target="_blank" rel="noopener"><%= $what %> (<%= $commas->($count) %>)</a>
+    % }
+  </div>
+  % }
+  % if ($note ne '') {
+  <div class="text-muted"><%= $note %></div>
+  % }
+</div>
+% }

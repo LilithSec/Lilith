@@ -1,0 +1,55 @@
+% # The Shodan part of the IP info popup. Expects $ip, $shodan as from
+% # Lilith::Shodan::normalize, and $shodan_error. The neighborhood is fetched by
+% # lilith-lookup.js once this is shown, as it can take a while.
+% if ($shodan->{source} || $shodan->{skipped} || $shodan_error) {
+<div class="mb-2">
+  <span class="text-muted small fw-semibold">Shodan</span>
+  %= include 'lookup/_error', message => $shodan_error
+  % if ($shodan->{skipped}) {
+  <div class="text-muted small mt-1">not queried — <%= $shodan->{skipped} %></div>
+  % } elsif ($shodan->{source}) {
+  <a class="small ms-2" href="<%= $shodan->{url} %>" target="_blank" rel="noopener">shodan.io</a>
+  %   if (!@{ $shodan->{ports} } && !@{ $shodan->{services} } && !@{ $shodan->{tags} }) {
+  <div class="text-muted small mt-1">no data for this address</div>
+  %   }
+  %   my $products = shodan_port_products( $shodan->{port_products} );
+  <div class="mt-1">
+    % for my $callout (@{ $shodan->{callouts} || [] }) {
+    <span class="badge me-1 mb-1 <%= $callout->{level} eq 'danger' ? 'bg-danger' : 'bg-warning text-dark' %>"><%= $callout->{text} %></span>
+    % }
+    % for my $tag (@{ $shodan->{tags} }) {
+    <span class="badge me-1 mb-1 <%= shodan_tag_class($tag) %>"><%= $tag %></span>
+    % }
+    % for my $port (@{ $shodan->{ports} }) {
+    <span class="badge me-1 mb-1 bg-secondary"><%= $port %><%= $products->{$port} ? ' · ' . $products->{$port} : '' %></span>
+    % }
+  </div>
+  <%= include 'partials/_kv', rows => [
+     [ 'Source', ( $shodan->{source} eq 'api' ? 'Shodan host API' : 'InternetDB (no API key)' ) . ( $shodan->{cached} ? ' — cached' : '' ) ],
+     [ 'Last seen', $shodan->{last_update} ],
+     [ 'OS',        $shodan->{os} ],
+     [ 'Org',       $shodan->{org} ],
+     [ 'ISP',       $shodan->{isp} ],
+     [ 'ASN',       $shodan->{asn} ],
+     [ 'Hostnames', $shodan->{hostnames} ],
+     [ 'Domains',   $shodan->{domains} ],
+     [ 'CPE',       $shodan->{cpes} ],
+  ] %>
+  %   if (my @vulns = @{ $shodan->{vulns} }) {
+  <span class="text-muted small fw-semibold">Vulnerabilities (<%= scalar @vulns %>)</span>
+  <div class="mt-1 mb-2 lookup-scroll">
+    % for my $vuln (@vulns) {
+    %   my $cvss  = $vuln->{cvss} eq '' ? 0 : $vuln->{cvss};
+    %   my $class = $vuln->{kev} || $cvss >= 9 ? 'bg-danger' : $cvss >= 7 ? 'bg-warning text-dark' : 'bg-secondary';
+    %   my $title = join( ' — ', grep { $_ } length( $vuln->{epss} // "" ) ? "EPSS $vuln->{epss}" : '', $vuln->{ransomware} ? 'known ransomware use' : '', $vuln->{summary} );
+    <a class="badge me-1 mb-1 text-decoration-none <%= $class %>" title="<%= $title %>" href="https://nvd.nist.gov/vuln/detail/<%= $vuln->{cve} %>" target="_blank" rel="noopener"><%= join( ' ', grep { $_ ne '' } $vuln->{cve}, $vuln->{cvss}, $vuln->{kev} ? 'KEV' : '', $vuln->{verified} ? '✓' : '' ) %></a>
+    % }
+  </div>
+  %   }
+  %   for my $service (@{ $shodan->{services} }) {
+  %= include 'lookup/_shodan_service', service => $service
+  %   }
+  <div data-neighborhood="<%= $ip %>"></div>
+  % }
+</div>
+% }

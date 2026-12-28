@@ -1,0 +1,52 @@
+% # One service Shodan saw on a host. Expects $service, from the services of
+% # Lilith::Shodan::normalize.
+% my ( $http, $ssl, $ssh ) = @{$service}{qw(http ssl ssh)};
+% # a row whose value links to everything Shodan sees sharing it
+% my $pivot = sub {
+%   my ( $label, $value, $facet ) = @_;
+%   return [ $label, $value, '', url_for('https://www.shodan.io/search')->query( query => $facet . ':' . ( $value // '' ) ) ];
+% };
+<div class="border-start border-secondary ps-2 mt-2">
+  <div class="small fw-semibold"><%= $service->{port} %>/<%= $service->{transport} || 'tcp' %><%= $service->{label} ? " — $service->{label}" : '' %></div>
+  <%= include 'partials/_kv', rows => [
+     [ 'HTTP title',   $http->{title} ],
+     [ 'HTTP server',  $http->{server} ],
+     [ 'HTTP host',    $http->{host} ],
+     [ 'HTTP status',  $http->{status} ],
+     [ 'WAF',          $http->{waf} ],
+     [ 'Components',   $http->{components} ],
+     [ 'Redirects',    $http->{redirects}   || undef ],
+     [ 'security.txt', $http->{securitytxt} ? 'present' : undef ],
+     [ 'robots.txt',   $http->{robots}      ? 'present' : undef ],
+     $pivot->( 'Favicon hash', $http->{favicon_hash}, 'http.favicon.hash' ),
+     $pivot->( 'HTML hash',    $http->{html_hash},    'http.html_hash' ),
+     $pivot->( 'Banner hash',  $service->{hash},      'hash' ),
+     [ 'TLS versions',  $ssl->{versions} ],
+     [ 'Cipher',        $ssl->{cipher} ],
+     [ 'Certificate',   $ssl->{cert_subject} ],
+     [ 'Issuer',        $ssl->{cert_issuer} ],
+     [ 'Self-signed',   $ssl->{self_signed} ? 'yes' : undef, 'text-warning' ],
+     [ 'Public key',    $ssl->{cert_pubkey} ],
+     [ 'Signature alg', $ssl->{cert_sig_alg} ],
+     [ 'DH params',     $ssl->{dh_bits} ? "$ssl->{dh_bits}-bit" : undef, ( $ssl->{dh_bits} || 2048 ) < 2048 ? 'text-warning' : '' ],
+     [ 'Cert chain',    $ssl->{chain_len} || undef ],
+     [ 'Cert issued',   $ssl->{cert_issued} ],
+     [ 'Cert expires',  join( ' ', grep { $_ } $ssl->{cert_expires}, $ssl->{cert_expired} ? '(EXPIRED)' : '' ), $ssl->{cert_expired} ? 'text-warning' : '' ],
+     [ 'Cert serial',   $ssl->{cert_serial} ],
+     $pivot->( 'Cert SHA-256', $ssl->{cert_fingerprint}, 'ssl.cert.fingerprint' ),
+     $pivot->( 'JARM',         $ssl->{jarm},             'ssl.jarm' ),
+     $pivot->( 'JA3S',         $ssl->{ja3s},             'ssl.ja3s' ),
+     [ 'SSH key type',    $ssh->{type} ],
+     [ 'SSH cipher',      $ssh->{cipher} ],
+     [ 'SSH MAC',         $ssh->{mac} ],
+     [ 'SSH fingerprint', $ssh->{fingerprint} ],
+     $pivot->( 'HASSH', $ssh->{hassh}, 'ssh.hassh' ),
+     [ 'CPE',  $service->{cpes} ],
+     [ 'CVEs', $service->{vulns} ],
+     [ 'First seen', ( $service->{first_seen} // '' ) ne $service->{timestamp} ? $service->{first_seen} : undef ],
+     [ 'Seen', $service->{timestamp} ],
+  ] %>
+  % if ($service->{banner}) {
+  <pre class="small mt-1 mb-0 lookup-text" style="max-height:150px"><%= $service->{banner} %></pre>
+  % }
+</div>

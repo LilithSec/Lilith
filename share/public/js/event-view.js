@@ -1,7 +1,7 @@
 /*
- * The /event/<table>/<id> view: the download buttons, the IP / domain lookup
- * buttons, the Virani PCAP controls, the CAPE detonation results panel, and
- * the escalation history plus its Escalate modal.
+ * The /event/<table>/<id> view: the download buttons, the Virani PCAP controls,
+ * the CAPE detonation results panel, and the escalation history plus its
+ * Escalate modal.
  *
  * Everything here is optional -- the PCAP controls need a Virani remote, the
  * CAPE panel a results endpoint, the escalation parts escalation_enable -- so
@@ -23,13 +23,6 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   });
 
-  // The Domain Info modal + lookup lives in the layout; just wire the buttons.
-  document.querySelectorAll('.domain-info-btn').forEach(function(el) {
-    el.addEventListener('click', function() {
-      window.showDomainInfo(this.dataset.domain);
-    });
-  });
-
   var payloadBtn = document.getElementById('download-payload-btn');
   if (payloadBtn) {
     payloadBtn.addEventListener('click', function() {
@@ -44,13 +37,6 @@ document.addEventListener('DOMContentLoaded', function() {
       util.downloadBlob(json, 'event-' + EVENT.table + '-' + EVENT.id + '.json', 'application/json');
     });
   }
-
-  // The IP info modal + lookup lives in the layout; just wire the buttons.
-  document.querySelectorAll('.ip-info-btn').forEach(function(el) {
-    el.addEventListener('click', function() {
-      window.showIpInfo(this.dataset.ip);
-    });
-  });
 
   // PCAP download controls
   (function() {
