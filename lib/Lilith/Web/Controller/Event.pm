@@ -692,8 +692,8 @@ sub _cape_task {
 
 	my $refuse
 		= $opts{json}
-		? sub { $self->render( json => { error => $_[0] }, status => $_[1] ) }
-		: sub { $self->render( text => $_[0],              status => $_[1] ) };
+		? sub { $self->render_error( $_[0], $_[1] ) }
+		: sub { $self->render( text => $_[0], status => $_[1] ) };
 
 	my $id = $self->param('id');
 	unless ( defined $id && $id =~ /^[0-9]+$/ ) {

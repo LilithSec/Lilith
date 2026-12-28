@@ -419,7 +419,7 @@ sub _dparams {
 #     return $self->_ljson( sub { $_[0]->sources } );
 sub _ljson {
 	my ( $self, $code ) = @_;
-	return $self->render( json => { error => 'Allani is not configured' }, status => 400 )
+	return $self->render_error('Allani is not configured')
 		unless $self->allani_enabled;
 	return $self->render_json_or_400( $code, $self->allani );
 }

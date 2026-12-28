@@ -3,27 +3,15 @@ use 5.006;
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempfile);
 use Test::Mojo;
+use lib 't/lib';
+use TestWeb qw( make_app );
 
 use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-sub _make_app {
-	my ($extra_toml) = @_;
-	$extra_toml //= '';
-
-	my ( $fh, $config_file ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh $extra_toml;
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $config_file;
-	return Test::Mojo->new('Lilith::Web');
-} ## end sub _make_app
 
 # a representative rule row as auto_escalations() would return it
 sub _sample_rules {
@@ -55,7 +43,7 @@ sub _sample_targets {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app();
+	my $t = make_app();
 
 	$t->get_ok('/auto_escalation')->status_is( 404, 'page 404 when escalation disabled' );
 	$t->get_ok('/api/auto_escalation/rules')->status_is( 404, 'rules API 404 when disabled' );
@@ -75,7 +63,7 @@ sub _sample_targets {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app("escalation_enable = true\n");
+	my $t = make_app("escalation_enable = true\n");
 
 	no warnings qw(redefine once);
 	local *Lilith::auto_escalations   = sub { _sample_rules() };
@@ -165,7 +153,7 @@ sub _sample_targets {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app("escalation_enable = true\nauto_escalation_manage_enable = true\n");
+	my $t = make_app("escalation_enable = true\nauto_escalation_manage_enable = true\n");
 
 	my %created;
 	my %updated;

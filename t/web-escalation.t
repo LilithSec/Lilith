@@ -3,34 +3,18 @@ use 5.006;
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempfile);
 use Test::Mojo;
+use lib 't/lib';
+use TestWeb qw( make_app );
 
 use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-sub _make_app {
-	my ($extra_toml) = @_;
-	$extra_toml //= '';
-
-	my ( $fh, $config_file ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh $extra_toml;
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $config_file;
-	return Test::Mojo->new('Lilith::Web');
-} ## end sub _make_app
 
 # ---------------------------------------------------------------------------
 # 1.  Disabled (default): everything is a 404 and no UI hooks show
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app();
+	my $t = make_app();
 
 	$t->get_ok('/escalation')->status_is( 404, 'management page is 404 when disabled' );
 	$t->get_ok('/api/escalation/types')->status_is( 404, 'types API is 404 when disabled' );
@@ -73,7 +57,7 @@ my $sample_target = sub {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app("escalation_enable = true\n");
+	my $t = make_app("escalation_enable = true\n");
 
 	$t->get_ok('/search')
 		->status_is(200)
@@ -122,7 +106,7 @@ my $sample_target = sub {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app("escalation_enable = true\nescalation_manage_enable = true\n");
+	my $t = make_app("escalation_enable = true\nescalation_manage_enable = true\n");
 
 	$t->get_ok('/search')
 		->status_is(200)
@@ -160,7 +144,7 @@ my $sample_target = sub {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app("escalation_enable = true\nescalation_manage_enable = true\n");
+	my $t = make_app("escalation_enable = true\nescalation_manage_enable = true\n");
 
 	my %created;
 	no warnings qw(redefine once);
@@ -239,7 +223,7 @@ my $sample_target = sub {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app("escalation_enable = true\nescalation_manage_enable = true\n");
+	my $t = make_app("escalation_enable = true\nescalation_manage_enable = true\n");
 
 	my $deleted;
 	no warnings qw(redefine once);
@@ -275,7 +259,7 @@ my $sample_target = sub {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app("escalation_enable = true\n");
+	my $t = make_app("escalation_enable = true\n");
 
 	no warnings qw(redefine once);
 	# runs in a subprocess; the mock is inherited by the fork
@@ -327,7 +311,7 @@ my $sample_target = sub {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app("escalation_enable = true\n");
+	my $t = make_app("escalation_enable = true\n");
 
 	no warnings qw(redefine once);
 	local *Lilith::escalations_for = sub {
@@ -365,7 +349,7 @@ my $sample_target = sub {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app("escalation_enable = true\n");
+	my $t = make_app("escalation_enable = true\n");
 
 	no warnings qw(redefine once);
 	# the escalations array on the row is what drives the badge; no extra

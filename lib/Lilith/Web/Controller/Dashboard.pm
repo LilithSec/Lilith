@@ -451,7 +451,7 @@ sub layout_save {
 
 	my $body = $self->req->json;
 	unless ( ref $body eq 'HASH' && ref $body->{layout} eq 'ARRAY' ) {
-		return $self->render( json => { error => 'expected a JSON body with a layout array' }, status => 400 );
+		return $self->render_error('expected a JSON body with a layout array');
 	}
 
 	# name defaults to the default board when omitted (back-compat with the
@@ -459,7 +459,7 @@ sub layout_save {
 	my $name;
 	if ( defined $body->{name} && $body->{name} ne '' ) {
 		$name = _clean_name( $body->{name} );
-		return $self->render( json => { error => 'invalid dashboard name' }, status => 400 )
+		return $self->render_error('invalid dashboard name')
 			unless defined $name;
 	}
 
@@ -560,7 +560,7 @@ sub board_create {
 	my $self = shift;
 	my $body = $self->req->json;
 	my $name = ( ref $body eq 'HASH' ) ? _clean_name( $body->{name} ) : undef;
-	return $self->render( json => { error => 'invalid dashboard name' }, status => 400 )
+	return $self->render_error('invalid dashboard name')
 		unless defined $name;
 
 	return $self->render_json_or_400(
@@ -585,9 +585,9 @@ sub board_rename {
 	my $body = $self->req->json;
 	my $from = ( ref $body eq 'HASH' ) ? $body->{name}              : undef;
 	my $to   = ( ref $body eq 'HASH' ) ? _clean_name( $body->{to} ) : undef;
-	return $self->render( json => { error => 'missing source name' }, status => 400 )
+	return $self->render_error('missing source name')
 		unless defined $from && $from ne '';
-	return $self->render( json => { error => 'invalid target name' }, status => 400 )
+	return $self->render_error('invalid target name')
 		unless defined $to;
 
 	return $self->render_json_or_400(
@@ -612,7 +612,7 @@ sub board_delete {
 	my $self = shift;
 	my $body = $self->req->json;
 	my $name = ( ref $body eq 'HASH' ) ? $body->{name} : undef;
-	return $self->render( json => { error => 'missing dashboard name' }, status => 400 )
+	return $self->render_error('missing dashboard name')
 		unless defined $name && $name ne '';
 
 	return $self->render_json_or_400(
@@ -640,7 +640,7 @@ sub board_default {
 	my $self = shift;
 	my $body = $self->req->json;
 	my $name = ( ref $body eq 'HASH' ) ? $body->{name} : undef;
-	return $self->render( json => { error => 'missing dashboard name' }, status => 400 )
+	return $self->render_error('missing dashboard name')
 		unless defined $name && $name ne '';
 
 	return $self->render_json_or_400(

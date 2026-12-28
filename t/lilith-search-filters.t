@@ -3,8 +3,8 @@ use 5.006;
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw( tempfile );
-use Test::Mojo;
+use lib 't/lib';
+use TestWeb                      qw( make_app );
 use Lilith                       ();
 use Lilith::CLI::Command::Search ();
 
@@ -17,16 +17,11 @@ use Lilith::CLI::Command::Search ();
 # ---------------------------------------------------------------------------
 
 {
-	my ( $config_handle, $config_file ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $config_handle 'dsn = "dbi:Pg:dbname=test"' . "\n";
-	close($config_handle);
-
-	local $ENV{LILITH_CONFIG} = $config_file;
 	no warnings qw( redefine );
 	local *Lilith::search = sub { return []; };
 	use warnings qw( redefine );
 
-	my $page = Test::Mojo->new('Lilith::Web')->get_ok('/search')->tx->res->dom;
+	my $page = make_app()->get_ok('/search')->tx->res->dom;
 
 	# execute goes by the first name of each option, 'src_ip' of 'src_ip|si=s'
 	my %cli_takes = map { ( split( /[|=]/, $_->[0] ) )[0] => 1 } Lilith::CLI::Command::Search->opt_spec;

@@ -115,7 +115,7 @@ sub save {
 
 	my $json = $self->req->json;
 	if ( ref $json ne 'HASH' ) {
-		return $self->render( json => { error => 'a JSON object body is required' }, status => 400 );
+		return $self->render_error('a JSON object body is required');
 	}
 
 	my $tables = ref $json->{tables} eq 'ARRAY' ? $json->{tables} : undef;
@@ -165,7 +165,7 @@ sub delete {
 
 	my $id = $self->param('id');
 	unless ( defined $id && $id =~ /^[0-9]+$/ ) {
-		return $self->render( json => { error => 'invalid id' }, status => 400 );
+		return $self->render_error('invalid id');
 	}
 
 	eval { $self->lilith->auto_escalation_delete($id); };
@@ -187,7 +187,7 @@ sub toggle {
 
 	my $id = $self->param('id');
 	unless ( defined $id && $id =~ /^[0-9]+$/ ) {
-		return $self->render( json => { error => 'invalid id' }, status => 400 );
+		return $self->render_error('invalid id');
 	}
 
 	my $json    = $self->req->json;
@@ -216,20 +216,17 @@ sub preview {
 
 	my $json = $self->req->json;
 	if ( ref $json ne 'HASH' || ref $json->{rule} ne 'HASH' ) {
-		return $self->render(
-			json   => { error => 'a JSON object body with a "rule" object is required' },
-			status => 400
-		);
+		return $self->render_error('a JSON object body with a "rule" object is required');
 	}
 
 	my $table = defined $json->{table} ? $json->{table} : 'suricata';
 	unless ( $self->valid_alert_table($table) ) {
-		return $self->render( json => { error => 'invalid table' }, status => 400 );
+		return $self->render_error('invalid table');
 	}
 
 	my $minutes = defined $json->{go_back_minutes} ? $json->{go_back_minutes} : 60;
 	unless ( $minutes =~ /^[0-9]+$/ ) {
-		return $self->render( json => { error => 'go_back_minutes must be numeric' }, status => 400 );
+		return $self->render_error('go_back_minutes must be numeric');
 	}
 
 	my $rule   = $json->{rule};
@@ -256,7 +253,7 @@ sub preview {
 		sub {
 			my ( $subprocess, $sp_err, $preview_err, $result ) = @_;
 			if ($sp_err) {
-				return $self->render( json => { error => 'preview subprocess failed: ' . $sp_err }, status => 500 );
+				return $self->render_error( 'preview subprocess failed: ' . $sp_err, 500 );
 			}
 			if ($preview_err) {
 				return $self->render_error($preview_err);

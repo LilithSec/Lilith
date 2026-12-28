@@ -3,8 +3,9 @@ use 5.006;
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempfile);
 use Test::Mojo;
+use lib 't/lib';
+use TestWeb qw( make_app );
 
 use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 
@@ -13,12 +14,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 	is( $app->dns_bg_timeout(),   3,  'dns_bg_timeout defaults to 3' );
 	is( $app->dnstracer_enable(), 0,  'dnstracer_enable defaults to 0 (false)' );
@@ -32,13 +28,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "dns_bg_timeout = 10\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app("dns_bg_timeout = 10\n")->app;
 
 	is( $app->dns_bg_timeout(), 10, 'dns_bg_timeout reads custom value from config' );
 }
@@ -48,13 +38,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "dnstracer_enable = true\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app("dnstracer_enable = true\n")->app;
 
 	is( $app->dnstracer_enable(), 1, 'dnstracer_enable is 1 when set to true in config' );
 }
@@ -69,13 +53,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "dnstracer_flags = [\"-q\", \"-s\", \"8.8.8.8\"]\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app("dnstracer_flags = [\"-q\", \"-s\", \"8.8.8.8\"]\n")->app;
 
 	is_deeply( $app->dnstracer_flags(), [ '-q', '-s', '8.8.8.8' ], 'dnstracer_flags reads array from config' );
 }
@@ -85,13 +63,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "dnstracer_flags = \"-q\"\n";    # scalar, not array
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app("dnstracer_flags = \"-q\"\n")->app;    # scalar, not array
 
 	is_deeply( $app->dnstracer_flags(), [], 'non-array dnstracer_flags in config is ignored; helper returns []' );
 }
@@ -101,12 +73,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 	is( $app->domaininfo_cache_enabled(), 0,   'domaininfo cache is disabled by default' );
 	is( $app->domaininfo_cache_ttl(),     300, 'domaininfo cache ttl defaults to 300' );
@@ -114,14 +81,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 }
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "domaininfo_cache = true\n";
-	print $fh "domaininfo_cache_ttl = 900\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app( "domaininfo_cache = true\n" . "domaininfo_cache_ttl = 900\n" )->app;
 
 	is( $app->domaininfo_cache_enabled(), 1,   'domaininfo_cache = true enables the cache' );
 	is( $app->domaininfo_cache_ttl(),     900, 'domaininfo_cache_ttl is read from config' );
@@ -132,12 +92,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 	is( $app->virani_enabled(),       0, 'virani disabled when no [virani.*] configured' );
 	is( $app->virani_search_enable(), 0, 'virani search disabled by default' );
@@ -145,15 +100,14 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 }
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "virani_search_enable = true\n";
-	print $fh qq{[virani.r1]\nurl = "https://v.example/"\n};
-	print $fh qq{[virani.bad]\napikey = "k"\n};    # no url => skipped
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app(<<'TOML')->app;
+virani_search_enable = true
+[virani.r1]
+url = "https://v.example/"
+# skipped, having no url
+[virani.bad]
+apikey = "k"
+TOML
 
 	is( $app->virani_enabled(),       1, 'virani enabled with a configured remote' );
 	is( $app->virani_search_enable(), 1, 'virani_search_enable read from config' );
@@ -165,12 +119,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 	is( $app->country_flag('US'),  "\x{1F1FA}\x{1F1F8}", 'US maps to the regional-indicator flag' );
 	is( $app->country_flag('de'),  "\x{1F1E9}\x{1F1EA}", 'lowercase code is upcased before mapping' );
@@ -188,16 +137,12 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 	# Force every geoip key to a missing path so the platform defaults (which
 	# may be installed on the test host) are overridden and no DB loads. The
 	# missing paths warn by design; capture them to keep the output clean.
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh qq{geoip_ip_city    = "/nonexistent/city.mmdb"\n};
-	print $fh qq{geoip_ip_country = "/nonexistent/country.mmdb"\n};
-	print $fh qq{geoip_ip_asn     = "/nonexistent/asn.mmdb"\n};
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	local $SIG{__WARN__}      = sub { };
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	local $SIG{__WARN__} = sub { };
+	my $app = make_app(<<'TOML')->app;
+geoip_ip_city    = "/nonexistent/city.mmdb"
+geoip_ip_country = "/nonexistent/country.mmdb"
+geoip_ip_asn     = "/nonexistent/asn.mmdb"
+TOML
 
 	is( $app->ip_country('8.8.8.8'),   '', 'ip_country is empty when no MMDB is loaded' );
 	is( $app->ip_country('not-an-ip'), '', 'ip_country rejects malformed input' );
@@ -211,12 +156,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 	my $cc = $app->ip_country('8.8.8.8');
 SKIP: {
@@ -233,12 +173,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 SKIP: {
 		skip 'no MMDB installed on this host to iterate over', 4
@@ -269,12 +204,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 	is( $app->ip_subdivision('not-an-ip'), '', 'ip_subdivision rejects malformed input' );
 	is( $app->ip_subdivision(undef),       '', 'ip_subdivision handles undef' );
@@ -304,12 +234,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 	is( $app->ip_city('not-an-ip'), '', 'ip_city rejects malformed input' );
 	is( $app->ip_city(undef),       '', 'ip_city handles undef' );
@@ -339,12 +264,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 	is_deeply(
 		$app->ip_geo('not-an-ip'),
@@ -393,12 +313,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 	is( $app->cape_results_enabled(),       0,     'cape_results_enabled defaults to 0 with no cape_servers' );
 	is( $app->cape_results_for('anything'), undef, 'cape_results_for returns undef with no cape_servers' );
@@ -406,23 +321,19 @@ SKIP: {
 }
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
 	# cape_enable intentionally left off: results viewing must not depend on it.
-	print $fh "[cape_servers.main]\n";
-	print $fh "url = \"https://cape.example:8080/\"\n";
-	print $fh "apikey = \"submitkey\"\n";
-	print $fh "[cape_servers.split]\n";
-	print $fh "url = \"https://submit.example:8080\"\n";
-	print $fh "apikey = \"submitkey2\"\n";
-	print $fh "results_url = \"https://results.example:9090/\"\n";
-	print $fh "results_apikey = \"resultkey\"\n";
-	print $fh "web_url = \"https://cape-ui.example/\"\n";
-	print $fh "verify_hostname = true\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app(<<'TOML')->app;
+[cape_servers.main]
+url = "https://cape.example:8080/"
+apikey = "submitkey"
+[cape_servers.split]
+url = "https://submit.example:8080"
+apikey = "submitkey2"
+results_url = "https://results.example:9090/"
+results_apikey = "resultkey"
+web_url = "https://cape-ui.example/"
+verify_hostname = true
+TOML
 
 	is( $app->cape_results_enabled(), 1, 'cape_results_enabled is 1 when a cape_server is configured' );
 
@@ -455,13 +366,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "enable_shodan = true\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app("enable_shodan = true\n")->app;
 
 	is( $app->shodan_enable(),    1,            'enable_shodan = true turns the lookup on' );
 	is( $app->shodan_api_key(),   '',           'a key is optional -- without one the keyless tier is used' );
@@ -471,16 +376,11 @@ SKIP: {
 }
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "enable_shodan = true\n";
-	print $fh qq{shodan_api_key = "abc123"\n};
-	print $fh "shodan_cache_ttl = 900\n";
-	print $fh "shodan_history = true\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app
+		= make_app( "enable_shodan = true\n"
+			. qq{shodan_api_key = "abc123"\n}
+			. "shodan_cache_ttl = 900\n"
+			. "shodan_history = true\n" )->app;
 
 	is( $app->shodan_api_key(),   'abc123', 'shodan_api_key is read from the config' );
 	is( $app->shodan_source(),    'api',    'a key selects the host API tier' );
@@ -501,13 +401,7 @@ SKIP: {
 
 	# a TOML false must read as off, through the whole parse path
 	{
-		my ( $false_fh, $false_cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-		print $false_fh "dsn = \"dbi:Pg:dbname=test\"\n";
-		print $false_fh "shodan_history = false\n";
-		close $false_fh;
-
-		local $ENV{LILITH_CONFIG} = $false_cf;
-		my $false_app = Test::Mojo->new('Lilith::Web')->app;
+		my $false_app = make_app("shodan_history = false\n")->app;
 		is( $false_app->shodan_history(), 0, 'shodan_history = false reads as off' );
 	}
 
@@ -586,12 +480,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 	is_deeply(
 		$app->baphomet_subjects(
@@ -661,12 +550,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 
 	is(
 		$app->baphomet_subjects_line(
@@ -715,12 +599,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $app = Test::Mojo->new('Lilith::Web')->app;
+	my $app = make_app()->app;
 	my $c   = $app->build_controller;
 
 	my $subjects = $c->baphomet_subjects(
@@ -745,6 +624,30 @@ SKIP: {
 
 	is( $c->render_to_string( template => 'partials/_subjects_cell', subjects => {} ),
 		"\n", 'a record with no subject vars renders nothing' );
+}
+
+# ---------------------------------------------------------------------------
+# filter_link -- the clickable values in the tables of results
+# ---------------------------------------------------------------------------
+
+{
+	my $app = make_app()->app;
+
+	is(
+		$app->filter_link( in_iface => 'em0' ),
+		'<a href="#" class="filter-cell" data-filter="in_iface" data-value="em0">em0</a>',
+		'filter_link names the filter and the value'
+	);
+	is(
+		$app->filter_link( signature => q{<b> & "it's"} ),
+		'<a href="#" class="filter-cell" data-filter="signature"'
+			. ' data-value="&lt;b&gt; &amp; &quot;it&#39;s&quot;">&lt;b&gt; &amp; &quot;it&#39;s&quot;</a>',
+		'and escapes the value'
+	);
+	isa_ok( $app->filter_link( host => 'db1' ), 'Mojo::ByteStream', 'so that the template does not escape it again' );
+	like( $app->filter_link( port => 0 ), qr/data-value="0">0</, 'a 0 is a value' );
+	is( $app->filter_link( port => '' ),    '', 'a blank one is not' );
+	is( $app->filter_link( port => undef ), '', 'nor is one that is not there' );
 }
 
 done_testing();

@@ -63,7 +63,7 @@ sub register {
 			return 0 unless $controller->require_escalation_view;
 
 			if ( !$manage_enabled ) {
-				$controller->render( json => { error => $disabled_message }, status => 403 );
+				$controller->render_error( $disabled_message, 403 );
 				return 0;
 			}
 

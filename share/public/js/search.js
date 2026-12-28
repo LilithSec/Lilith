@@ -120,19 +120,6 @@ var VIEW_TOGGLES = [
   { checkboxId: 'show-shodan',   storageKey: 'showShodanBadges', defaultOn: true,  selector: '#search-results .shodan-badges' }
 ];
 
-// Bind a class of clickable result cells to a filter field + submit. Clicking
-// replaces the field's values with the clicked one (LilithTokenFields.setValue)
-// rather than adding to them, so the search narrows to what was clicked.
-function bindFilter(selector, inputId, dataKey) {
-  document.querySelectorAll(selector).forEach(function(el) {
-    el.addEventListener('click', function(event) {
-      event.preventDefault();
-      LilithTokenFields.setValue(document.getElementById(inputId), this.dataset[dataKey]);
-      document.getElementById('search-form').submit();
-    });
-  });
-}
-
 // (Re)wire all handlers and view state inside the results container. Safe to
 // call again after the results HTML is swapped in by an auto-refresh.
 function initResults() {
@@ -140,20 +127,6 @@ function initResults() {
     var checkbox = document.getElementById(toggle.checkboxId);
     applyDisplay(toggle.selector, checkbox ? checkbox.checked : toggle.defaultOn);
   });
-
-  bindFilter('.host-filter',          'host-input',          'host');
-  bindFilter('.instance-host-filter', 'instance-host-input', 'instanceHost');
-  bindFilter('.instance-filter',      'instance-input',      'instance');
-  bindFilter('.iface-filter',         'in-iface-input',      'iface');
-  bindFilter('.ip-filter',            'ip-input',            'ip');
-  bindFilter('.sig-filter',           'signature-input',     'sig');
-  bindFilter('.gid-filter',           'gid-input',           'gid');
-  bindFilter('.sid-filter',           'sid-input',           'sid');
-  bindFilter('.rev-filter',           'rev-input',           'rev');
-  bindFilter('.port-filter',          'port-input',          'port');
-  bindFilter('.proto-filter',         'proto-input',         'proto');
-  bindFilter('.aproto-filter',        'app-proto-input',     'aproto');
-  bindFilter('.user-filter',          'username-input',      'user');
 
   LilithTable.initSort(document.querySelector('#search-results table.table'));
 
@@ -204,6 +177,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // Bind everything inside the results container. Re-run after an auto-refresh
   // swaps in fresh rows so the new elements get their handlers.
   initResults();
+  LilithTokenFields.initCells('search-form');
 
   // Auto-refresh (shared module): fetch fresh results every N seconds and swap
   // them in place, with no full page reload (so scroll position and form state

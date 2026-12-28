@@ -2,13 +2,17 @@
  * Shared token filter fields, used by /search and /logs: upgrade a page's
  * multi-valued filter <select multiple>s into type-to-add token fields with a
  * removable chip per value, and offer a field the values that actually occur,
- * fetched from the page's values endpoint when it is focused.
+ * fetched from the page's values endpoint when it is focused. Also has a click on
+ * a value in the results filter by it.
  *
  * Markup contract: a token field is a <select multiple> with class
  * .token-filter-field. One whose dropdown should offer the occurring values
  * names its column in data-column. One whose vocabulary is fixed carries
  * data-fixed="1" and its whole option set in the markup -- free typing is off
- * for those, since a value outside the set would die or match nothing.
+ * for those, since a value outside the set would die or match nothing. Its id is
+ * the name of the filter with underscores as hyphens and '-input' appended. A
+ * clickable value is an a.filter-cell with data-filter naming the filter and
+ * data-value the value, as made by the filter_link helper.
  *
  * This is enhancement only: Tom Select keeps the original <select multiple> as
  * the form control and just drives it, so the page submits the same one
@@ -116,6 +120,22 @@ return {
         // around as a suggestion
         persist:     false
       });
+    });
+  },
+
+  // Have a click on any .filter-cell put its value in the filter field it names
+  // and submit the form. By delegation, so what an auto-refresh swaps in needs
+  // nothing more.
+  initCells: function(formId) {
+    document.addEventListener('click', function(event) {
+      var cell = event.target.closest('a.filter-cell');
+      if (!cell) { return; }
+      event.preventDefault();
+
+      var fieldEl = document.getElementById(cell.dataset.filter.replace(/_/g, '-') + '-input');
+      if (!fieldEl) { return; }
+      LilithTokenFields.setValue(fieldEl, cell.dataset.value);
+      document.getElementById(formId).submit();
     });
   },
 

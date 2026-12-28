@@ -1,10 +1,12 @@
 package Lilith::Web;
 
 use Mojo::Base 'Mojolicious';
-use Mojo::File   qw(curfile);
-use Mojo::IOLoop ();
-use Lilith       ();
-use Scalar::Util qw(weaken);
+use Mojo::ByteStream ();
+use Mojo::File       qw(curfile);
+use Mojo::IOLoop     ();
+use Mojo::Util       qw(xml_escape);
+use Lilith           ();
+use Scalar::Util     qw(weaken);
 
 # When run from a checkout, share/ lives three directories up from
 # lib/Lilith/Web.pm and takes priority so an installed copy of the dist
@@ -327,6 +329,36 @@ sub startup {
 	$self->plugin( 'Lilith::Web::Plugin::GeoIP'      => $toml );
 	$self->plugin( 'Lilith::Web::Plugin::Shodan'     => $toml );
 	$self->plugin( 'Lilith::Web::Plugin::Virani'     => $toml );
+
+	# A value in a table of results that filters by it when clicked, for the search
+	# and logs pages. The click is handled by /js/token-fields.js.
+	#
+	# Args:
+	#
+	#   - $filter :: the name of the filter, as the query parameter has it, e.g.
+	#     'in_iface'.
+	#   - $value :: what to filter by, which is also what is shown.
+	#
+	# Returns: the link, or '' if there is no value.
+	#
+	#     <%= filter_link instance => $row->{instance} %>
+	$self->helper(
+		filter_link => sub {
+			my ( $c, $filter, $value ) = @_;
+
+			return '' if !defined($value) || $value eq '';
+
+			# Put together by hand, as link_to is slow enough to notice with one of
+			# these in most of the cells of a long table.
+			my $escaped = xml_escape($value);
+			return Mojo::ByteStream->new( '<a href="#" class="filter-cell" data-filter="'
+					. xml_escape($filter)
+					. '" data-value="'
+					. $escaped . '">'
+					. $escaped
+					. '</a>' );
+		}
+	);
 
 	# Referer checking — enforced only when allowed_referers is non-empty in the
 	# config.  Each entry is treated as a URL prefix; a request is allowed if its

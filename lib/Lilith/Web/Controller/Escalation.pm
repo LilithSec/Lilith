@@ -134,7 +134,7 @@ sub target_save {
 
 	my $json = $self->req->json;
 	if ( ref $json ne 'HASH' ) {
-		return $self->render( json => { error => 'a JSON object body is required' }, status => 400 );
+		return $self->render_error('a JSON object body is required');
 	}
 
 	my $config = ref $json->{config} eq 'HASH' ? $json->{config} : {};
@@ -197,7 +197,7 @@ sub target_delete {
 
 	my $id = $self->param('id');
 	unless ( defined $id && $id =~ /^[0-9]+$/ ) {
-		return $self->render( json => { error => 'invalid id' }, status => 400 );
+		return $self->render_error('invalid id');
 	}
 
 	eval { $self->lilith->escalation_target_delete($id); };
@@ -220,7 +220,7 @@ sub target_test {
 
 	my $id = $self->param('id');
 	unless ( defined $id && $id =~ /^[0-9]+$/ ) {
-		return $self->render( json => { error => 'invalid id' }, status => 400 );
+		return $self->render_error('invalid id');
 	}
 
 	my $lilith = $self->lilith;
@@ -233,7 +233,7 @@ sub target_test {
 		sub {
 			my ( $subprocess, $sp_err, $test_err, $payload ) = @_;
 			if ($sp_err) {
-				return $self->render( json => { error => 'test subprocess failed: ' . $sp_err }, status => 500 );
+				return $self->render_error( 'test subprocess failed: ' . $sp_err, 500 );
 			}
 			if ($test_err) {
 				return $self->render_error( $test_err, 502 );
@@ -259,17 +259,17 @@ sub escalate {
 
 	my $json = $self->req->json;
 	if ( ref $json ne 'HASH' ) {
-		return $self->render( json => { error => 'a JSON object body is required' }, status => 400 );
+		return $self->render_error('a JSON object body is required');
 	}
 
 	my $table = $json->{table};
 	unless ( $self->valid_alert_table($table) ) {
-		return $self->render( json => { error => 'invalid table' }, status => 400 );
+		return $self->render_error('invalid table');
 	}
 
 	my $id = $json->{id};
 	unless ( defined $id && $id =~ /^[0-9]+$/ ) {
-		return $self->render( json => { error => 'invalid id' }, status => 400 );
+		return $self->render_error('invalid id');
 	}
 
 	my $target_ids = $json->{target_ids};
@@ -277,7 +277,7 @@ sub escalate {
 		&& @$target_ids
 		&& !grep { !defined($_) || $_ !~ /^[0-9]+$/ } @$target_ids )
 	{
-		return $self->render( json => { error => 'target_ids must be a non-empty array of IDs' }, status => 400 );
+		return $self->render_error('target_ids must be a non-empty array of IDs');
 	}
 
 	my $note         = $json->{note};
@@ -301,10 +301,7 @@ sub escalate {
 		sub {
 			my ( $subprocess, $sp_err, $esc_err, $results ) = @_;
 			if ($sp_err) {
-				return $self->render(
-					json   => { error => 'escalate subprocess failed: ' . $sp_err },
-					status => 500
-				);
+				return $self->render_error( 'escalate subprocess failed: ' . $sp_err, 500 );
 			}
 			if ($esc_err) {
 				return $self->render_error($esc_err);
@@ -329,12 +326,12 @@ sub history {
 
 	my $table = $self->param('table');
 	unless ( $self->valid_alert_table($table) ) {
-		return $self->render( json => { error => 'invalid table' }, status => 400 );
+		return $self->render_error('invalid table');
 	}
 
 	my $id = $self->param('id');
 	unless ( defined $id && $id =~ /^[0-9]+$/ ) {
-		return $self->render( json => { error => 'invalid id' }, status => 400 );
+		return $self->render_error('invalid id');
 	}
 
 	my $escalations;

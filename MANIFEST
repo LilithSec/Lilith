@@ -90,6 +90,7 @@ t/escalate.t
 t/fixtures-installable.t
 t/lib/TestEscType/Mock.pm
 t/lib/TestPG.pm
+t/lib/TestWeb.pm
 t/lilith-alert-tables.t
 t/lilith-cape-submit.t
 t/lilith-cape-tls.t

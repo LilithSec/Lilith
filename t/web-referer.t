@@ -3,31 +3,9 @@ use 5.006;
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempfile);
 use Test::Mojo;
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-# Write a minimal TOML config to a temp file, set LILITH_CONFIG, and return
-# a fresh Test::Mojo instance wrapping Lilith::Web.
-sub _make_app {
-	my ($extra_toml) = @_;
-	$extra_toml //= '';
-
-	my ( $fh, $config_file ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "user = \"lilith\"\n";
-	print $fh $extra_toml;
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $config_file;
-	# Test::Mojo instantiates the app immediately, so the env var must be set
-	# before the constructor runs.  We return both the app handle and a guard
-	# that keeps $config_file alive for the duration of the test.
-	return Test::Mojo->new('Lilith::Web');
-} ## end sub _make_app
+use lib 't/lib';
+use TestWeb qw( make_app );
 
 # ---------------------------------------------------------------------------
 # Load check
@@ -40,12 +18,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $config_file ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $config_file;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	$t->get_ok('/')->status_isnt( 403, 'no referer config: request without Referer is not rejected' );
 	$t->get_ok( '/', { Referer => 'http://anything.example.com/' } )
@@ -57,13 +30,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $config_file ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "allowed_referers = [\"http://allowed.example.com\"]\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $config_file;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app("allowed_referers = [\"http://allowed.example.com\"]\n");
 
 	# No Referer header → 403
 	$t->get_ok('/')
@@ -91,13 +58,7 @@ use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $config_file ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "allowed_referers = [\"http://first.example.com\", \"http://second.example.com\"]\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $config_file;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app("allowed_referers = [\"http://first.example.com\", \"http://second.example.com\"]\n");
 
 	$t->get_ok( '/', { Referer => 'http://first.example.com/' } )->status_is( 302, 'first allowed origin passes' );
 

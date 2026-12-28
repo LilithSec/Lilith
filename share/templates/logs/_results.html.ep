@@ -38,7 +38,7 @@
             % } elsif ($wrap_col{$h}) {
           <td class="log-wrap"><%= defined $row->{$h} ? $row->{$h} : '' %></td>
             % } elsif ($source_filters->{$filter} && defined $row->{$h} && $row->{$h} ne '') {
-          <td><a href="#" class="log-filter-cell" data-filter="<%= $filter %>" data-value="<%= $row->{$h} %>"><%= $row->{$h} %></a></td>
+          <td><%= filter_link $filter => $row->{$h} %></td>
             % } else {
           <td><%= defined $row->{$h} ? $row->{$h} : '' %></td>
             % }

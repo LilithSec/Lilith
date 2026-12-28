@@ -4,7 +4,7 @@
 % # an entry for the address. Expects $ip; renders nothing when the IP is unset.
 % # Shared by the suricata/sagan/baphomet search result tables.
 % if ($ip) {
-<a href="#" class="ip-filter" data-ip="<%= $ip %>"><%= $ip %></a>
+<%= filter_link ip => $ip %>
 %= include 'partials/_info_btn', kind => 'ip', value => $ip
 % # The geo annotation: flag, country, and /subdivision run together with no
 % # space between the country and its subdivision, so that part is assembled in

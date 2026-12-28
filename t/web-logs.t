@@ -3,24 +3,12 @@ use 5.006;
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempfile);
 use Test::Mojo;
+use lib 't/lib';
+use TestWeb qw( make_app );
 
 use_ok('Lilith::Web')    or BAIL_OUT('Lilith::Web failed to load');
 use_ok('Lilith::Allani') or BAIL_OUT('Lilith::Allani failed to load');
-
-sub _app {
-	my ($extra_toml) = @_;
-	$extra_toml //= '';
-
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh $extra_toml;
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	return Test::Mojo->new('Lilith::Web');
-} ## end sub _app
 
 # ---------------------------------------------------------------------------
 # 1.  No [allani] block: feature off. Nav entry hidden, /logs still renders a
@@ -28,7 +16,7 @@ sub _app {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _app();
+	my $t = make_app();
 
 	$t->get_ok('/search')
 		->status_is( 200, 'GET /search renders' )
@@ -70,7 +58,7 @@ sub _app {
 	};
 	use warnings qw(redefine once);
 
-	my $t = _app(qq{[allani]\ndsn = "dbi:Pg:dbname=allani"\nuser = "allani"\n});
+	my $t = make_app(qq{[allani]\ndsn = "dbi:Pg:dbname=allani"\nuser = "allani"\n});
 
 	# nav entry + source selector + a result row that links to the record view
 	$t->get_ok('/logs')
@@ -104,9 +92,9 @@ sub _app {
 	# a result cell whose column can be filtered on is a click-to-filter link;
 	# the free-text message column is not
 	$t->get_ok('/logs?source=syslog')
-		->element_exists( 'a.log-filter-cell[data-filter="host"][data-value="db1"]',
+		->element_exists( 'a.filter-cell[data-filter="host"][data-value="db1"]',
 		'a filterable column renders click-to-filter cells' )
-		->element_exists_not( 'a.log-filter-cell[data-filter="message"]',
+		->element_exists_not( 'a.filter-cell[data-filter="message"]',
 		'the free-text message column has no click-to-filter cell' );
 
 	# time-anchored view: around/window flow through to the reader, and the page
@@ -161,7 +149,7 @@ sub _app {
 	# configured: the Logs dropdown appears with a syslog-by-host and an
 	# http_all-by-client link
 	{
-		my $t = _app(qq{[allani]\ndsn = "dbi:Pg:dbname=allani"\n});
+		my $t = make_app(qq{[allani]\ndsn = "dbi:Pg:dbname=allani"\n});
 		$t->get_ok('/event/suricata/9')
 			->status_is( 200, 'event view renders with Allani configured' )
 			->element_exists( 'button#event-logs-toggle', 'Logs dropdown present on the event view' )
@@ -191,7 +179,7 @@ sub _app {
 		};
 		use warnings qw(redefine once);
 
-		my $t = _app(qq{[allani]\ndsn = "dbi:Pg:dbname=allani"\n});
+		my $t = make_app(qq{[allani]\ndsn = "dbi:Pg:dbname=allani"\n});
 		for my $case (
 			[ 'gate1.example.org', [qw( gate1.example.org gate1 )] ],
 			[ 'gate1',             ['gate1'] ],
@@ -207,7 +195,7 @@ sub _app {
 
 	# not configured: no Logs dropdown
 	{
-		my $t = _app();
+		my $t = make_app();
 		$t->get_ok('/event/suricata/9')
 			->status_is( 200, 'event view renders without Allani' )
 			->element_exists_not( 'button#event-logs-toggle', 'no Logs dropdown when Allani is not configured' );
@@ -246,7 +234,7 @@ sub _app {
 	local *Lilith::Allani::top_ips = sub { return [ { value => '8.8.8.8', count => 3 } ] };
 	use warnings qw(redefine once);
 
-	my $t = _app(qq{[allani]\ndsn = "dbi:Pg:dbname=allani"\n});
+	my $t = make_app(qq{[allani]\ndsn = "dbi:Pg:dbname=allani"\n});
 
 	# The log aggregation JSON endpoints (consumed by the configurable dashboard's
 	# log widgets): top/timeseries/countries/columns/measures/stat over a source.
@@ -306,7 +294,7 @@ sub _app {
 # without [allani]: the log aggregation API is gated off (a 400 rather than
 # reaching a reader that isn't configured)
 {
-	my $t = _app();
+	my $t = make_app();
 	$t->get_ok('/api/logs/stat?source=syslog&metric=total')->status_is( 400, 'log API is 400 without Allani' );
 	$t->get_ok('/api/logs/values?source=syslog&column=program')
 		->status_is( 400, 'values API is 400 without Allani' );

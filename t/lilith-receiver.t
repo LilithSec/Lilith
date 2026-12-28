@@ -3,8 +3,9 @@ use 5.006;
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempfile);
 use Test::Mojo;
+use lib 't/lib';
+use TestWeb qw( make_app );
 use Mojo::IOLoop;
 use JSON        qw(decode_json);
 use Digest::SHA qw(sha256_base64);
@@ -46,18 +47,6 @@ use_ok('Lilith::Receiver') or BAIL_OUT('Lilith::Receiver failed to load');
 
 # A Lilith object for the pure-logic unit tests. Lilith->new does not connect.
 my $lilith = Lilith->new( dsn => 'dbi:Pg:dbname=test' );
-
-# Build a Lilith::Receiver Test::Mojo app. Auth now lives in the database, so
-# the config only needs a dsn; the tests mock the DB-facing methods.
-sub _app {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh qq{dsn = "dbi:Pg:dbname=test"\n};
-	print $fh qq{user = "lilith"\n};
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	return Test::Mojo->new('Lilith::Receiver');
-}
 
 # ---------------------------------------------------------------------------
 # 1.  Instance-scope matching, including wildcards (pure logic)
@@ -136,7 +125,7 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _app();
+	my $t = make_app( '', 'Lilith::Receiver' );
 
 	my $seen_ip;
 	no warnings qw(redefine once);
@@ -166,7 +155,7 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _app();
+	my $t = make_app( '', 'Lilith::Receiver' );
 
 	my %got;
 	no warnings qw(redefine once);
@@ -253,7 +242,7 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _app();
+	my $t = make_app( '', 'Lilith::Receiver' );
 
 	my %got;
 	no warnings qw(redefine once);
@@ -296,7 +285,7 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _app();
+	my $t = make_app( '', 'Lilith::Receiver' );
 
 	my %cap;
 	no warnings qw(redefine once);
@@ -349,7 +338,7 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 
 # --- auth at the handshake -------------------------------------------------
 {
-	my $t = _app();
+	my $t = make_app( '', 'Lilith::Receiver' );
 
 	no warnings qw(redefine once);
 	local *Lilith::receiver_apikey_auth = sub {
@@ -381,7 +370,7 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 
 # --- streaming inserts and per-frame status --------------------------------
 {
-	my $t = _app();
+	my $t = make_app( '', 'Lilith::Receiver' );
 
 	my @seen;
 	no warnings qw(redefine once);
@@ -458,7 +447,7 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 	my $H   = { Authorization => 'Bearer k' };
 	my $row = sub { return { json => { instance => 'foo', raw => 'x' x $_[0] } }; };
 
-	my $t = _app();
+	my $t = make_app( '', 'Lilith::Receiver' );
 	$t->websocket_ok( '/eve/suricata_alerts' => $H )
 		->send_ok( $row->(2_000_000) )
 		->message_ok('a alert past the default frame limit of Mojolicious is answered')
@@ -468,7 +457,7 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 		->finish_ok;
 
 	# with the limit lowered, a POST and a frame of the same size are both refused
-	$t = _app();
+	$t = make_app( '', 'Lilith::Receiver' );
 	$t->app->max_request_size(100_000);
 	$t->post_ok( '/eve/suricata_alerts' => $H, %{ $row->(200_000) } );
 	isnt( $t->tx->res->code, 201, 'a POST past the limit is refused' );
@@ -480,7 +469,7 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 		->finished_ok(1009);
 
 	# 0 means no limit for a POST, so has to for a frame
-	$t = _app();
+	$t = make_app( '', 'Lilith::Receiver' );
 	$t->app->max_request_size(0);
 	$t->websocket_ok( '/eve/suricata_alerts' => $H )
 		->send_ok( $row->(2_000_000) )
@@ -490,7 +479,7 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 
 	# one set just for frames is left alone
 	local $ENV{MOJO_MAX_WEBSOCKET_SIZE} = 1000;
-	$t = _app();
+	$t = make_app( '', 'Lilith::Receiver' );
 	$t->websocket_ok( '/eve/suricata_alerts' => $H )->send_ok( $row->(2000) )->finished_ok(1009);
 
 	Mojo::IOLoop->remove($time_limit);
@@ -498,7 +487,7 @@ ok( !$lilith->receiver_apikey_instance_ok( { allowed_instances => ['foo.pie'] },
 
 # --- an unknown table closes the socket ------------------------------------
 {
-	my $t = _app();
+	my $t = make_app( '', 'Lilith::Receiver' );
 
 	my $inserted = 0;
 	no warnings qw(redefine once);

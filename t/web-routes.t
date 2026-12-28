@@ -5,39 +5,19 @@ use warnings;
 use Test::More;
 use File::Temp qw(tempfile);
 use Test::Mojo;
+use lib 't/lib';
+use TestWeb      qw( make_app );
 use JSON         qw(encode_json);
 use MIME::Base64 qw(encode_base64);
 
 use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 
 # ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-sub _make_app {
-	my ($extra_toml) = @_;
-	$extra_toml //= '';
-
-	my ( $fh, $config_file ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh $extra_toml;
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $config_file;
-	return Test::Mojo->new('Lilith::Web');
-} ## end sub _make_app
-
-# ---------------------------------------------------------------------------
 # 1.  Root redirect
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	$t->get_ok('/')
 		->status_is( 302, 'GET / returns 302' )
@@ -49,12 +29,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# No params — still renders the form (a default search runs but there is no
 	# real DB, so the error is stashed and the page renders 200)
@@ -133,12 +108,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	my %captured;
 	no warnings qw(redefine once);
@@ -164,12 +134,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	my %captured;
 	no warnings qw(redefine once);
@@ -284,12 +249,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# every text filter is a token field rather than a plain text input, which
 	# is what makes the browser submit one parameter per value
@@ -328,11 +288,7 @@ sub _make_app {
 	$t->get_ok('/search?search=1&instance=nibbles0%25&instance=inari-pie&src_port=22&src_port=80,443')
 		->status_is( 200, 'multi valued filters render 200' );
 	is_deeply( $captured{instance}, [ 'nibbles0%', 'inari-pie' ], 'both instance values reach search()' );
-	is_deeply(
-		$captured{src_port},
-		[ '22', '80,443' ],
-		'a comma separated value is left for search() to split'
-	);
+	is_deeply( $captured{src_port}, [ '22', '80,443' ], 'a comma separated value is left for search() to split' );
 
 	$t->get_ok('/search?search=1&instance=&instance=inari-pie')->status_is( 200, 'a blank value renders 200' );
 	is_deeply( $captured{instance}, ['inari-pie'], 'blank values are dropped rather than passed on' );
@@ -342,16 +298,54 @@ sub _make_app {
 }
 
 # ---------------------------------------------------------------------------
+# 2c-ii.  Clicking a value in the results filters by it, which takes there being
+#         a field for the filter it names
+# ---------------------------------------------------------------------------
+
+{
+	my $t = make_app();
+
+	my %row = (
+		id         => 1,
+		raw        => '{}',
+		src_port   => 22,
+		dest_port  => 80,
+		gid        => 1,
+		sid        => 2,
+		rev        => 3,
+		src_ip     => '192.0.2.1',
+		dest_ip    => '192.0.2.2',
+		event_type => 'found',
+		map { $_ => $_ } qw( instance instance_host host in_iface proto app_proto signature username )
+	);
+	no warnings qw(redefine once);
+	local *Lilith::search = sub { return [ {%row} ]; };
+	use warnings qw(redefine once);
+
+	my %filters_of = (
+		suricata => [qw( app_proto gid host in_iface instance ip port proto rev sid signature )],
+		sagan    => [qw( gid instance instance_host ip port rev sid signature )],
+		cape     => [qw( instance instance_host )],
+		baphomet => [qw( host instance ip port signature username )],
+	);
+	foreach my $table ( sort( keys(%filters_of) ) ) {
+		$t->get_ok( '/search?search=1&table=' . $table )->status_is(200);
+		my $page = $t->tx->res->dom;
+
+		my %linked = map { $_->{'data-filter'} => 1 } @{ $page->find('#search-results a.filter-cell') };
+		is_deeply( [ sort( keys(%linked) ) ], $filters_of{$table}, $table . ' links to its filters' );
+
+		my @no_field = grep { ( my $id = $_ ) =~ s/_/-/g; !$page->at( 'select#' . $id . '-input' ) } keys(%linked);
+		is_deeply( \@no_field, [], '... each of which has a field' );
+	} ## end foreach my $table ( sort( keys(%filters_of) ) )
+}
+
+# ---------------------------------------------------------------------------
 # 2c-i.  Filter value suggestions — GET /api/search/values
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# the fields whose dropdown offers the values that occur name their column;
 	# the src-or-dst pairs have no single column to offer and name none
@@ -415,12 +409,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# the search form uses the reusable time-range control: a preset dropdown
 	# (relative) plus a Custom range of native date + 24h hour/minute fields
@@ -456,12 +445,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	no warnings qw(redefine once);
 	local *Lilith::search = sub {
@@ -514,12 +498,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# All valid table values render without a 500 (DB error is stashed)
 	$t->get_ok('/event/suricata/1')->status_is( 200, 'GET /event/suricata/1 renders 200' );
@@ -535,12 +514,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# a normal Suricata row: app_proto column + http sub-object at the top of raw
 	no warnings qw(redefine once);
@@ -567,12 +541,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# Case A: nested raw is already a hash; app_proto=http picks the HTTP card,
 	# and the payload rides along under the embedded EVE.
@@ -665,12 +634,7 @@ sub _make_app {
 
 # With no [virani.*] configured the feature is off: no button, route is 404.
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	no warnings qw(redefine once);
 	local *Lilith::search = sub {
@@ -687,13 +651,7 @@ sub _make_app {
 
 # With [virani.*] configured: button appears, and the route streams the PCAP.
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh qq{[virani.inari-pie]\nurl = "https://v.example/"\napikey = "k"\nset = "default"\n};
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app(qq{[virani.inari-pie]\nurl = "https://v.example/"\napikey = "k"\nset = "default"\n});
 
 	require Virani::Client;
 	no warnings qw(redefine once);
@@ -772,13 +730,7 @@ sub _make_app {
 # Search DOWNLOAD disabled (default): navbar modal offers only the command; the
 # general pcap route is a 404.
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh qq{[virani.r1]\nurl = "https://v.example/"\n};
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app(qq{[virani.r1]\nurl = "https://v.example/"\n});
 
 	$t->get_ok('/search')
 		->status_is(200)
@@ -799,14 +751,7 @@ sub _make_app {
 
 # Search enabled: download button shown and the route streams.
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "virani_search_enable = true\n";
-	print $fh qq{[virani.r1]\nurl = "https://v.example/"\n};
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app( "virani_search_enable = true\n" . qq{[virani.r1]\nurl = "https://v.example/"\n} );
 
 	$t->get_ok('/search')
 		->status_is(200)
@@ -917,12 +862,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# bad "which" and non-numeric id are rejected before any DB access
 	$t->get_ok('/event/suricata/1/body/bogus/zip')->status_is( 400, 'invalid body type is 400' );
@@ -990,7 +930,7 @@ SKIP: {
 # cape_enable is set with a [cape_servers.*] configured.
 # ---------------------------------------------------------------------------
 {
-	my $t = _make_app('');
+	my $t = make_app('');
 	$t->get_ok('/search')
 		->status_is( 200, 'search renders with cape off' )
 		->element_exists_not( '#nav-cape-submit', 'no CAPE nav button when disabled' );
@@ -1000,7 +940,7 @@ SKIP: {
 
 # cape_enable = false must read as off, even with a server configured.
 {
-	my $t = _make_app("cape_enable = false\n\n[cape_servers.main]\nurl = \"http://127.0.0.1:9/\"\n");
+	my $t = make_app("cape_enable = false\n\n[cape_servers.main]\nurl = \"http://127.0.0.1:9/\"\n");
 	$t->get_ok('/search')
 		->status_is( 200, 'search renders with cape_enable=false' )
 		->element_exists_not( '#nav-cape-submit', 'cape_enable=false leaves the feature off' );
@@ -1014,7 +954,7 @@ SKIP: {
 		. "[cape_servers.main]\n"
 		. "url = \"http://127.0.0.1:9/\"\n"
 		. "apikey_needed = false\n";
-	my $t = _make_app($extra);
+	my $t = make_app($extra);
 
 	$t->get_ok('/search')
 		->status_is( 200, 'search renders with cape on' )
@@ -1037,7 +977,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app('');
+	my $t = make_app('');
 
 	my %captured;
 	no warnings qw(redefine once);
@@ -1128,7 +1068,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app("enable_shodan = true\n");
+	my $t = make_app("enable_shodan = true\n");
 
 	no warnings qw(redefine once);
 	# Two rows against the same destination. Row 7 names a CVE the destination
@@ -1206,7 +1146,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my $t = _make_app("enable_shodan = true\n");
+	my $t = make_app("enable_shodan = true\n");
 
 	no warnings qw(redefine once);
 	local *Lilith::search = sub {
@@ -1285,7 +1225,7 @@ SKIP: {
 # the disagreeing side of the same strip: a port off the open list, and a
 # crawled fingerprint that is not the one the alert saw
 {
-	my $t = _make_app("enable_shodan = true\n");
+	my $t = make_app("enable_shodan = true\n");
 
 	no warnings qw(redefine once);
 	local *Lilith::search = sub {
@@ -1328,7 +1268,7 @@ SKIP: {
 # enable_shodan is set.
 # ---------------------------------------------------------------------------
 {
-	my $t = _make_app('');
+	my $t = make_app('');
 	$t->get_ok('/search')
 		->status_is( 200, 'search renders with shodan off' )
 		->element_exists_not( '#nav-shodan', 'no Shodan nav button when disabled' );
@@ -1337,7 +1277,7 @@ SKIP: {
 }
 
 {
-	my $t = _make_app("enable_shodan = true\n");
+	my $t = make_app("enable_shodan = true\n");
 
 	$t->get_ok('/search')
 		->status_is( 200, 'search renders with shodan on' )
@@ -1416,7 +1356,7 @@ SKIP: {
 		->content_like( qr/alerts naming this address/, 'the alerts link renders' )
 		->content_unlike( qr/log lines mentioning/, 'no logs link without an Allani store' );
 	{
-		my $t_allani = _make_app("enable_shodan = true\n\n[allani]\ndsn = \"dbi:Pg:dbname=allani\"\n");
+		my $t_allani = make_app("enable_shodan = true\n\n[allani]\ndsn = \"dbi:Pg:dbname=allani\"\n");
 		$t_allani->get_ok('/shodan')
 			->status_is( 200, 'GET /shodan renders 200 with Allani' )
 			->content_like( qr{/logs\?message=45\.0\.0\.1},

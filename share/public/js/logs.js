@@ -8,10 +8,7 @@
  * wrapper carries class .log-filter-field with a data-sources list of the
  * sources it belongs to. The fields themselves are .token-filter-field
  * <select multiple>s (see token-fields.js), ids named after their filter
- * (underscores to hyphens, '-input' appended). A clickable result cell is an
- * a.log-filter-cell with data-filter naming the filter and data-value the
- * value; they are bound by delegation, so an auto-refresh swapping the results
- * needs no rebinding.
+ * (underscores to hyphens, '-input' appended).
  *
  * Requires token-fields.js, auto-refresh.js, and lilith-table.js. Self-guards
  * on the source selector being present.
@@ -44,8 +41,8 @@ function valueSuggestionQuery(selectEl) {
 }
 
 // Client-side sorting on the results table's headers (shared module). Bound
-// to the table element itself, so unlike the delegated filter cells it has to
-// be rebound after an auto-refresh swaps fresh results in.
+// to the table element itself, so unlike the filter cells it has to be
+// rebound after an auto-refresh swaps fresh results in.
 function initResultsSort() {
   LilithTable.initSort(document.querySelector('#log-results table.table'));
 }
@@ -62,19 +59,7 @@ document.addEventListener('DOMContentLoaded', function() {
     valuesQuery: valueSuggestionQuery
   });
 
-  // Click-to-filter cells, by delegation. Clicking replaces the field's values
-  // with the clicked one rather than adding to it, so the search narrows to
-  // what was clicked.
-  document.addEventListener('click', function(event) {
-    var cell = event.target.closest('a.log-filter-cell');
-    if (!cell) { return; }
-    event.preventDefault();
-
-    var fieldEl = document.getElementById(cell.dataset.filter.replace(/_/g, '-') + '-input');
-    if (!fieldEl) { return; }
-    LilithTokenFields.setValue(fieldEl, cell.dataset.value);
-    document.getElementById('logs-form').submit();
-  });
+  LilithTokenFields.initCells('logs-form');
 
   // Auto-refresh (shared module): fetch fresh results every N seconds and swap
   // #log-results in place. State is kept in localStorage so it persists.

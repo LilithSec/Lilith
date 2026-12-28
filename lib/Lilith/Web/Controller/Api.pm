@@ -31,11 +31,11 @@ sub virani_sets {
 	my $remote = $self->param('remote');
 
 	unless ( $self->virani_enabled && defined $remote && $self->virani_remotes->{$remote} ) {
-		return $self->render( json => { error => 'unknown virani instance' }, status => 400 );
+		return $self->render_error('unknown virani instance');
 	}
 	my $client = $self->virani_client_for($remote);
 	unless ($client) {
-		return $self->render( json => { error => 'virani client unavailable' }, status => 400 );
+		return $self->render_error('virani client unavailable');
 	}
 
 	$self->wait_for_subprocess;
@@ -48,7 +48,7 @@ sub virani_sets {
 			}
 			my $data = eval { decode_json($raw) };
 			if ( $@ || ref $data ne 'HASH' ) {
-				return $self->render( json => { error => 'unparsable set list' }, status => 502 );
+				return $self->render_error( 'unparsable set list', 502 );
 			}
 			my @sets = ( ref $data->{sets} eq 'HASH' ) ? ( sort keys %{ $data->{sets} } ) : ();
 			$self->render( json => { sets => \@sets, default_set => $data->{default_set} } );
@@ -76,8 +76,8 @@ sub _virani_search_client {
 
 	my $refuse
 		= $opts{json}
-		? sub { $self->render( json => { error => $_[0] }, status => $_[1] ) }
-		: sub { $self->render( text => $_[0],              status => $_[1] ) };
+		? sub { $self->render_error( $_[0], $_[1] ) }
+		: sub { $self->render( text => $_[0], status => $_[1] ) };
 
 	unless ( $self->virani_search_enable ) {
 		$refuse->( 'virani search is disabled', 404 );
@@ -208,7 +208,7 @@ sub virani_cached_list {
 				return $self->render_error( 'cached list lookup failed: ' . $err, 502 );
 			}
 			if ( ref $list ne 'ARRAY' ) {
-				return $self->render( json => { error => 'cached list lookup returned no data' }, status => 502 );
+				return $self->render_error( 'cached list lookup returned no data', 502 );
 			}
 			$self->render( json => { cached => $list } );
 		},
@@ -365,7 +365,7 @@ sub ipinfo {
 
 	# Strict validation — only digits, hex letters, dots, colons
 	unless ( defined $ip && $ip =~ /^[0-9a-fA-F:.]+$/ ) {
-		return $self->render( json => { error => 'Invalid IP' }, status => 400 );
+		return $self->render_error('Invalid IP');
 	}
 
 	# Read here rather than in the gather: the cache is a database round trip,
@@ -684,7 +684,7 @@ sub shodan_neighborhood {
 	my $ip   = $self->param('ip');
 
 	unless ( defined $ip && $ip =~ /^[0-9a-fA-F:.]+$/ ) {
-		return $self->render( json => { error => 'Invalid IP' }, status => 400 );
+		return $self->render_error('Invalid IP');
 	}
 	return $self->reply->not_found unless $self->shodan_enable;
 
@@ -1094,7 +1094,7 @@ sub domaininfo {
 
 	# Basic domain validation
 	unless ( defined $domain && $domain =~ /^[A-Za-z0-9._-]+$/ ) {
-		return $self->render( json => { error => 'Invalid domain' }, status => 400 );
+		return $self->render_error('Invalid domain');
 	}
 
 	# Serve from cache when enabled and the entry is still fresh.
@@ -1295,10 +1295,10 @@ sub httpsinfo {
 	my $port   = $self->param('port') // 443;
 
 	unless ( defined $domain && $domain =~ /^[A-Za-z0-9._-]+$/ ) {
-		return $self->render( json => { error => 'Invalid domain' }, status => 400 );
+		return $self->render_error('Invalid domain');
 	}
 	unless ( $port =~ /^[0-9]+$/ && $port >= 1 && $port <= 65535 ) {
-		return $self->render( json => { error => 'Invalid port' }, status => 400 );
+		return $self->render_error('Invalid port');
 	}
 
 	$self->wait_for_subprocess;
@@ -1565,16 +1565,16 @@ sub mailinfo {
 	my $selector = $self->param('selector');
 
 	unless ( defined $domain && $domain =~ /^[A-Za-z0-9._-]+$/ ) {
-		return $self->render( json => { error => 'Invalid domain' }, status => 400 );
+		return $self->render_error('Invalid domain');
 	}
 	if ( defined $ip && $ip ne '' ) {
-		return $self->render( json => { error => 'Invalid IP' }, status => 400 )
+		return $self->render_error('Invalid IP')
 			unless $ip =~ /^[0-9a-fA-F:.]+$/;
 	} else {
 		$ip = undef;
 	}
 	if ( defined $selector && $selector ne '' ) {
-		return $self->render( json => { error => 'Invalid selector' }, status => 400 )
+		return $self->render_error('Invalid selector')
 			unless $selector =~ /^[A-Za-z0-9._-]+$/;
 	} else {
 		$selector = undef;

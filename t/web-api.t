@@ -3,39 +3,18 @@ use 5.006;
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempfile);
 use Test::Mojo;
+use lib 't/lib';
+use TestWeb qw( make_app );
 
 use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-sub _make_app {
-	my ($extra_toml) = @_;
-	$extra_toml //= '';
-
-	my ( $fh, $config_file ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh $extra_toml;
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $config_file;
-	return Test::Mojo->new('Lilith::Web');
-} ## end sub _make_app
 
 # ---------------------------------------------------------------------------
 # 1.  GET /api/ipinfo — input validation
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# Characters outside [0-9a-fA-F:.] are rejected
 	$t->get_ok('/api/ipinfo/not-an-ip')
@@ -52,12 +31,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# Response has all expected top-level keys
 	$t->get_ok('/api/ipinfo/127.0.0.1')
@@ -89,12 +63,7 @@ sub _make_app {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 SKIP: {
 		eval { require Net::IP };
@@ -120,12 +89,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# Characters outside [A-Za-z0-9._-] are rejected
 	$t->get_ok('/api/domaininfo/bad!domain')
@@ -142,12 +106,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	$t->get_ok('/api/domaininfo/example.com')
 		->status_is( 200, 'valid domain returns 200' )
@@ -168,12 +127,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# Two-label domain stays as-is
 	$t->get_ok('/api/domaininfo/example.com')
@@ -193,12 +147,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	$t->get_ok('/api/domaininfo/example.com')
 		->json_is( '/dnstracer', '', 'dnstracer output is empty string when dnstracer_enable is false' );
@@ -237,7 +186,7 @@ SKIP: {
 
 {
 	# No MMDB configured: geo is an (empty) object and no error
-	my $t = _make_app();
+	my $t = make_app();
 	$t->get_ok('/api/ipinfo/8.8.8.8')
 		->status_is( 200, 'ipinfo renders 200 with no MMDB configured' )
 		->json_has( '/geo', 'response has a geo object' )
@@ -247,7 +196,7 @@ SKIP: {
 	# request. It warns to STDERR by design; capture it so output stays clean.
 	my @warnings;
 	local $SIG{__WARN__} = sub { push @warnings, $_[0] };
-	my $t2 = _make_app(qq{geoip_ip_city = "/nonexistent/does-not-exist.mmdb"\n});
+	my $t2 = make_app(qq{geoip_ip_city = "/nonexistent/does-not-exist.mmdb"\n});
 	like( join( '', @warnings ), qr/does not exist/, 'a configured but missing MMDB is reported via a warning' );
 	$t2->get_ok('/api/ipinfo/8.8.8.8')
 		->status_is( 200, 'ipinfo still renders 200 when a configured MMDB is missing' )
@@ -291,14 +240,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	print $fh "domaininfo_cache = true\n";
-	print $fh "domaininfo_cache_ttl = 600\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t   = Test::Mojo->new('Lilith::Web');
+	my $t   = make_app( "domaininfo_cache = true\n" . "domaininfo_cache_ttl = 600\n" );
 	my $app = $t->app;
 
 	# Seed a cache entry; a hit must return it verbatim with cached => 1 and do
@@ -357,12 +299,7 @@ SKIP: {
 # ---------------------------------------------------------------------------
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# input validation (before any network work)
 	$t->get_ok('/api/httpsinfo/bad domain')->status_is( 400, 'invalid domain rejected' );
@@ -435,12 +372,7 @@ SKIP: {
 }
 
 {
-	my ( $fh, $cf ) = tempfile( SUFFIX => '.toml', UNLINK => 1 );
-	print $fh "dsn = \"dbi:Pg:dbname=test\"\n";
-	close $fh;
-
-	local $ENV{LILITH_CONFIG} = $cf;
-	my $t = Test::Mojo->new('Lilith::Web');
+	my $t = make_app();
 
 	# validation
 	$t->get_ok('/api/mailinfo/bad domain')->status_is( 400, 'invalid domain rejected' );
@@ -488,7 +420,7 @@ SKIP: {
 
 {
 	# Off by default: the key is there but empty, so the modal hides the section.
-	my $t = _make_app();
+	my $t = make_app();
 	my $off
 		= $t->get_ok('/api/ipinfo/127.0.0.1')
 		->status_is( 200, 'ipinfo renders 200 with Shodan off' )
@@ -497,7 +429,7 @@ SKIP: {
 	is_deeply( $off->{shodan}, {}, 'shodan is an empty object when the feature is off' );
 
 	# On, but for an address that is never sent anywhere -- so this stays local.
-	my $t2 = _make_app(qq{enable_shodan = true\n});
+	my $t2 = make_app(qq{enable_shodan = true\n});
 	my $on
 		= $t2->get_ok('/api/ipinfo/127.0.0.1')
 		->status_is( 200, 'ipinfo renders 200 with Shodan on' )
@@ -521,7 +453,7 @@ SKIP: {
 	};
 	use warnings qw(redefine once);
 
-	my $t = _make_app(qq{enable_shodan = true\nshodan_cache_ttl = 3600\n});
+	my $t = make_app(qq{enable_shodan = true\nshodan_cache_ttl = 3600\n});
 	$t->app->log->level('fatal');    # the cache failures are logged by design
 
 	my $json
@@ -566,7 +498,7 @@ SKIP: {
 	}; ## end *Lilith::cvedb_cache_annotations = sub
 	use warnings qw(redefine once);
 
-	my $t = _make_app(qq{enable_shodan = true\n});
+	my $t = make_app(qq{enable_shodan = true\n});
 	my $json
 		= $t->get_ok('/api/ipinfo/8.8.8.8')
 		->status_is( 200, 'ipinfo renders 200 with CVE annotation on' )
@@ -676,13 +608,13 @@ SKIP: {
 {
 	# The panel is the Shodan feature's; with the feature off the endpoint 404s
 	# the same way the /shodan page does.
-	_make_app()->get_ok('/api/shodan/neighborhood/8.8.8.8')
+	make_app()->get_ok('/api/shodan/neighborhood/8.8.8.8')
 		->status_is( 404, 'the neighborhood endpoint 404s with Shodan off' );
 
 	# On, but with no reachable database and so no cached record for the address:
 	# there is nothing to build a neighborhood from, which is an answer, not an
 	# error.
-	my $on = _make_app(qq{enable_shodan = true\nshodan_cache_ttl = 3600\n});
+	my $on = make_app(qq{enable_shodan = true\nshodan_cache_ttl = 3600\n});
 	$on->app->log->level('fatal');    # the cache read failure is logged by design
 	$on->get_ok('/api/shodan/neighborhood/8.8.8.8')
 		->status_is( 200, 'the neighborhood endpoint renders 200 with Shodan on' )
