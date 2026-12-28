@@ -134,6 +134,7 @@ t/pod-coverage.t
 t/pod.t
 t/web-api.t
 t/web-auto-escalation.t
+t/web-cape-report.t
 t/web-dashboard.t
 t/web-escalation.t
 t/web-event-lookup.t

@@ -260,6 +260,9 @@
   </div>
   <div class="p-2">
     <div id="cape-results-info"></div>
+    <div id="cape-report-links" class="d-flex flex-wrap gap-2"></div>
+    % # the padding keeps the resize handle clear of the iframe put in here
+    <div id="cape-report" class="mt-2 pb-3" style="display:none; height:80vh; resize:vertical; overflow:hidden"></div>
     <div id="cape-shots" class="d-flex flex-wrap gap-2 mt-2"></div>
   </div>
 </div>

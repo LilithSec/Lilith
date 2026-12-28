@@ -153,38 +153,57 @@ document.addEventListener('DOMContentLoaded', function() {
       wrap.appendChild(table);
       infoEl.appendChild(wrap);
     }
+  }
 
-    // Escape hatch to the full CAPE report, in a new tab. Prefer the box's
-    // CAPEv2 web UI (full styled report) when a web_url is configured; otherwise
-    // fall back to the report html streamed through Lilith (unstyled, since
-    // nergal serves only the fixed result files, not the report's assets) so the
-    // results key is not exposed in the browser URL.
-    if (box.dataset.webReportUrl) {
-      var webLink = document.createElement('a');
-      webLink.href = box.dataset.webReportUrl;
-      webLink.target = '_blank';
-      webLink.rel = 'noopener';
-      webLink.className = 'btn btn-sm btn-outline-secondary';
-      webLink.textContent = 'Open full CAPE report ↗';
-      infoEl.appendChild(webLink);
-    } else if (box.dataset.reportAvailable === '1') {
+  // The ways to see the report. What of it nergal has comes back through Lilith, so
+  // the results key is not in a browser URL, and may be shown here or in a new tab.
+  // With a web_url configured there is a link to it in the CAPEv2 web UI as well.
+  function renderReport(available, webReportUrl) {
+    var linksEl = document.getElementById('cape-report-links');
+
+    function addLink(href, text) {
       var link = document.createElement('a');
-      link.href = base + '/cape_result/reports/report.html';
+      link.href = href;
       link.target = '_blank';
       link.rel = 'noopener';
       link.className = 'btn btn-sm btn-outline-secondary';
-      link.textContent = 'Open detonation report ↗';
-      link.title = 'Report html from nergal (unstyled — no CAPEv2 web UI configured)';
-      infoEl.appendChild(link);
+      link.textContent = text;
+      linksEl.appendChild(link);
     }
+
+    if (available) {
+      var reportUrl = base + '/cape_result/reports/report.html';
+      var reportEl  = document.getElementById('cape-report');
+      var button    = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn btn-sm btn-outline-secondary';
+      button.textContent = 'Show report';
+      button.addEventListener('click', function() {
+        // Only fetched once it is asked for, as it is several megabytes. The
+        // sandbox is also in the headers it is sent with, see cape_result.
+        if (!reportEl.firstChild) {
+          var frame = document.createElement('iframe');
+          frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-popups-to-escape-sandbox');
+          frame.title = 'CAPE detonation report';
+          frame.className = 'w-100 h-100 border border-secondary rounded';
+          frame.src = reportUrl;
+          reportEl.appendChild(frame);
+        }
+        var show = reportEl.style.display === 'none';
+        reportEl.style.display = show ? '' : 'none';
+        button.textContent = show ? 'Hide report' : 'Show report';
+      });
+      linksEl.appendChild(button);
+      addLink(reportUrl, 'Open detonation report ↗');
+    }
+
+    if (webReportUrl) { addLink(webReportUrl, 'Open full CAPE report ↗'); }
   }
 
   util.getJSON(base + '/cape_results')
     .then(function(data) {
-
-      box.dataset.reportAvailable = data.report_available ? '1' : '0';
-      if (data.web_report_url) { box.dataset.webReportUrl = data.web_report_url; }
       renderInfo(data.lite);
+      renderReport(data.report_available, data.web_report_url);
 
       var shots = data.shots || [];
       statusEl.textContent = shots.length + ' screenshot' + (shots.length === 1 ? '' : 's');

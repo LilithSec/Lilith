@@ -242,7 +242,7 @@ table each. They do double duty:
 | `results_url`    | no       | Where detonation results are read from, if not the same host as submission. Defaults to `url`. |
 | `results_apikey` | no       | The key for the results endpoint. Defaults to `apikey`.  |
 | `verify_hostname` | no      | Boolean. Check the TLS certificate of `url` and `results_url` when they are HTTPS. Default `false`, as these boxes often have a self-signed one. |
-| `web_url`        | no       | The box's CAPEv2 web UI. When set, the event view links out to the full styled report there; without it the report is streamed back through the results endpoint and renders unstyled. |
+| `web_url`        | no       | The box's CAPEv2 web UI. When set, the event view also links to the report there. |
 
 ```toml
 cape_enable = true
@@ -256,6 +256,11 @@ apikey_needed = true
 apikey        = "deadbeefdeadbeefdeadbeef"
 web_url       = "https://cape.example.net/"
 ```
+
+The event view can show the detonation report in the page or open it in a new
+tab. That needs `reporthtml` enabled in CAPE's `reporting.conf`. A report may hold
+script from the sample, so it is sandboxed, which keeps it out of Lilith and from
+loading anything from elsewhere.
 
 With `verify_hostname` off, samples and the API key go to whatever answers for
 that address, so turn it on where the certificate allows. For one signed by your

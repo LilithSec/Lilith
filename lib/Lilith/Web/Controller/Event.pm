@@ -822,6 +822,20 @@ sub cape_results {
 	return;
 } ## end sub cape_results
 
+# What the HTML reports may do. CAPE puts some of what it got out of a sample in them
+# unescaped, such as file names, so whoever wrote the sample may have a script in one.
+# It has to be let run, as the tabs of the report need theirs, but sandbox with out
+# allow-same-origin has the browser treat the report as being from nowhere, which
+# keeps it away from Lilith, and default-src has it load nothing from elsewhere. All
+# that the report itself uses is inline.
+my $REPORT_POLICY = join( '; ',
+	'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox',
+	q{default-src 'none'},
+	q{script-src 'unsafe-inline'},
+	q{style-src 'unsafe-inline'},
+	'img-src data:',
+	'font-src data:' );
+
 =head2 cape_result
 
 Proxies a single detonation result file (a screenshot, or a report file) for a
@@ -830,6 +844,9 @@ and streams it back with the upstream content type. The subpath is restricted to
 the same allowlist nergal enforces (shot jpgs and the fixed report files), so
 this cannot be turned into an open proxy, and the results API key stays
 server-side rather than being exposed in a browser URL.
+
+The HTML reports are sent with a C<Content-Security-Policy> that sandboxes them, as
+they may have a script from the sample in them.
 
 =cut
 
@@ -871,6 +888,9 @@ sub cape_result {
 				return $self->render( text => 'result fetch failed: ' . $why, status => 502 );
 			}
 			$self->res->headers->content_type( $result->{content_type} || 'application/octet-stream' );
+			if ( $subpath =~ /\.html$/ ) {
+				$self->res->headers->content_security_policy($REPORT_POLICY);
+			}
 			return $self->render( data => $result->{body} );
 		},
 	);

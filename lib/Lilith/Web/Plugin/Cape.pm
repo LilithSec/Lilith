@@ -50,10 +50,9 @@ sub register {
 	# submission is turned off.
 	#
 	# An optional web_url points at that box's CAPEv2 web UI (distinct from the
-	# nergal endpoint); when set, the event page links out to the full styled
-	# report at <web_url>/analysis/<task_id>/. Without it, the page instead offers
-	# the report html streamed back through nergal, which renders unstyled since
-	# nergal serves only the fixed result files, not the report's static assets.
+	# nergal endpoint); when set, the event page also links out to the report there
+	# at <web_url>/analysis/<task_id>/. The report html nergal has is offered either
+	# way.
 	my %cape_results;
 	if ( ref $toml->{cape_servers} eq 'HASH' ) {
 		foreach my $name ( keys %{ $toml->{cape_servers} } ) {
