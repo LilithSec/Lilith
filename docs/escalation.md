@@ -151,12 +151,17 @@ Rules are never evaluated as Perl — a leaf only ever does hash lookups and
 the fixed comparisons above — so a rule is safe to accept from the web UI.
 `escalate_to` items are target names or IDs.
 
+Each action's `note` goes to the targets of that action, so different targets can
+be sent different notes. A target in more than one action is only sent to once,
+with the note of the first. An action with no note sends one naming the rule.
+
 ### In the web UI
 
 With `escalation_enable` on, `/auto_escalation` shows the rules: a visual
 builder for the match tree (nested ALL/ANY/NOT groups of field/op/value
-tests) with an "Advanced (JSON)" toggle for the raw DSL, and a live dry-run
-preview against recent alerts that never sends. Creating, editing, or
+tests) with an "Advanced (JSON)" toggle for the raw DSL, the actions with their
+targets and notes, and a live dry-run preview against recent alerts that never
+sends. Creating, editing, or
 deleting rules from the web UI additionally requires
 `auto_escalation_manage_enable`; with it off the page is read only. See
 [security](security.md) for why the gates are tiered like that.

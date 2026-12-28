@@ -1,14 +1,14 @@
 /*
  * The /auto_escalation page: the rule table, the visual match-tree builder
  * (nested ALL/ANY/NOT groups of field/op/value tests) with its raw-JSON
- * toggle, and the dry-run preview that never sends.
+ * toggle, the actions, and the dry-run preview that never sends.
  *
  * The page publishes window.LilithAutoEscalation.{rules,targets,canManage} --
  * the rule rows, the escalation targets a rule may name, and whether editing
  * is permitted (auto_escalation_manage_enable). With canManage false the page
  * stays read only: view and preview.
  *
- * Requires lilith-util.js.
+ * Requires lilith-util.js and Tom Select.
  */
 (function () {
 var AE_BOOT       = window.LilithAutoEscalation || {};
@@ -44,8 +44,51 @@ document.addEventListener('DOMContentLoaded', function() {
     return element;
   }
 
-  // numeric-looking strings become numbers so ==/in compare as intended
-  function coerceValue(value) { return /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value; }
+  // JavaScript rounds numbers of more than 15 digits, so those are kept as text. Lilith
+  // compares the two the same.
+  function toNumber(value) { return /^-?\d{16,}$/.test(value) ? value : Number(value); }
+
+  function coerceValue(value) { return /^-?\d+(\.\d+)?$/.test(value) ? toNumber(value) : value; }
+
+  // What is in the Advanced (JSON) textarea. Older browsers do not pass context, and so
+  // still round long numbers in it.
+  function parseJSONMatch() {
+    var text = document.getElementById('rule-match').value.trim() || '{}';
+    return JSON.parse(text, function(key, value, context) {
+      return (typeof value === 'number' && context) ? toNumber(context.source) : value;
+    });
+  }
+
+  // A field for any number of values, each a chip of its own, so one may have a comma
+  // in it. suggestions is what else to offer in the dropdown, and optional. Returns a
+  // div with the field in it, the values being those of the select that has className.
+  function listWidget(className, values, suggestions) {
+    var select = createElement('select', { multiple: 'multiple', class: 'form-select form-select-sm ' + className });
+    values = values.map(String);
+    values.concat(suggestions || []).forEach(function(value, index) {
+      var option = createElement('option', { value: value, text: value });
+      option.selected = index < values.length;
+      select.appendChild(option);
+    });
+    var wrap = createElement('div', { class: 'flex-grow-1', style: 'min-width:13rem' }, [ select ]);
+    new TomSelect(select, {
+      plugins:      ['remove_button'],
+      placeholder:  'Enter after each',
+      create:       true,
+      createOnBlur: true,
+      persist:      false,
+      delimiter:    null,   // a comma by default
+      allowEmptyOption: true,
+      maxOptions:   null
+    });
+    return wrap;
+  }
+
+  // the values of a listWidget, which may be within element
+  function listValues(element, className) {
+    return Array.prototype.map.call(element.querySelector('select.' + className).selectedOptions,
+      function(option) { return option.value; });
+  }
 
   function valueWidget(operator, value) {
     if (operator === 'exists') {
@@ -54,14 +97,12 @@ document.addEventListener('DOMContentLoaded', function() {
       select.value = (value === false ? 'false' : 'true');
       return select;
     }
-    var input = createElement('input', { type: 'text', class: 'form-control form-control-sm leaf-value', style: 'max-width:13rem' });
     if (operator === 'in') {
-      input.placeholder = 'a, b, c';
-      input.value = Array.isArray(value) ? value.join(', ') : (value == null ? '' : value);
-    } else {
-      input.placeholder = 'value';
-      input.value = (value == null ? '' : value);
+      return listWidget('leaf-value', Array.isArray(value) ? value : (value ? [ value ] : []));
     }
+    var input = createElement('input', { type: 'text', class: 'form-control form-control-sm leaf-value', style: 'max-width:13rem' });
+    input.placeholder = 'value';
+    input.value = (value == null ? '' : value);
     return input;
   }
 
@@ -86,7 +127,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     var valueWrap = createElement('span', { class: 'leaf-value-wrap' }, [ valueWidget(leaf.op, leaf.value) ]);
     operatorSelect.addEventListener('change', function(){
-      var currentValue = valueWrap.firstChild ? valueWrap.firstChild.value : '';
+      var currentValue = valueWrap.querySelector('.leaf-value').value;
       valueWrap.innerHTML = '';
       valueWrap.appendChild(valueWidget(operatorSelect.value, currentValue));
     });
@@ -140,7 +181,10 @@ document.addEventListener('DOMContentLoaded', function() {
       return { kind: 'group', negate: negate, combinator: combinator, children: (node[combinator] || []).map(parseMatch) };
     }
     node = node || {};
-    return { kind: 'leaf', negate: negate, field: node.field || '', op: node.op || '==', value: node.value };
+    var value = node.value;
+    // what Lilith takes as false for this, it being true if left out
+    if (node.op === 'exists') { value = value === undefined || (!!value && value !== '0'); }
+    return { kind: 'leaf', negate: negate, field: node.field || '', op: node.op || '==', value: value };
   }
 
   function rebuildBuilder(match) {
@@ -168,9 +212,9 @@ document.addEventListener('DOMContentLoaded', function() {
       if (operator === 'exists') {
         result.value = (valueEl.value === 'true');
       } else if (operator === 'in') {
-        result.value = valueEl.value.split(',').map(function(part){ return coerceValue(part.trim()); }).filter(function(part){ return part !== ''; });
+        result.value = listValues(node, 'leaf-value').map(coerceValue);
       } else if (operator === '>' || operator === '>=' || operator === '<' || operator === '<=') {
-        result.value = Number(valueEl.value);
+        result.value = toNumber(valueEl.value.trim());
       } else if (operator === 'regex' || operator === 'contains') {
         result.value = valueEl.value;
       } else {
@@ -187,7 +231,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // the current match, from whichever editor is active; throws on bad JSON
   function buildMatch() {
-    if (jsonMode) { return JSON.parse((document.getElementById('rule-match').value || '{}').trim() || '{}'); }
+    if (jsonMode) { return parseJSONMatch(); }
     return serializeBuilder();
   }
 
@@ -202,7 +246,7 @@ document.addEventListener('DOMContentLoaded', function() {
       jsonMode = true;
     } else {
       var parsed;
-      try { parsed = JSON.parse((textarea.value || '{}').trim() || '{}'); }
+      try { parsed = parseJSONMatch(); }
       catch (err) { errorEl.textContent = 'Advanced JSON is invalid: ' + err.message; errorEl.style.display = ''; return; }
       errorEl.style.display = 'none';
       rebuildBuilder(parsed);
@@ -212,20 +256,44 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   });
 
-  // datalist of known target names for the escalate_to input
-  AE_TARGETS.forEach(function(target) {
-    var option = document.createElement('option');
-    option.value = target.name;
-    document.getElementById('rule-target-list').appendChild(option);
-  });
+  // ---- Actions ---------------------------------------------------------------
+  // A row per action, being the targets to escalate to and the note to send them.
+  var actionsEl = document.getElementById('rule-actions');
+
+  function addAction(action) {
+    var targetNames = AE_TARGETS.map(function(target) { return target.name; });
+    var note = createElement('input', { type: 'text', class: 'form-control form-control-sm action-note',
+                                        placeholder: 'note (optional)', style: 'max-width:18rem' });
+    note.value = action.note || '';
+    var removeBtn = createElement('button', { type: 'button', class: 'btn btn-sm btn-outline-danger py-0', text: '×' });
+    var row = createElement('div', { class: 'd-flex gap-1 align-items-center mb-1 flex-wrap' },
+                [ listWidget('action-targets', action.escalate_to || [], targetNames), note, removeBtn ]);
+    removeBtn.addEventListener('click', function() { row.remove(); });
+    actionsEl.appendChild(row);
+  }
+
+  function serializeActions() {
+    return Array.prototype.map.call(actionsEl.children, function(row) {
+      var action = { escalate_to: listValues(row, 'action-targets') };
+      var note = row.querySelector('.action-note').value.trim();
+      if (note !== '') { action.note = note; }
+      return action;
+    });
+  }
+
+  document.getElementById('rule-action-add').addEventListener('click', function() { addAction({}); });
 
   function setDisabled(disabled) {
-    ['rule-name','rule-priority','rule-enabled','rule-stop','rule-targets','rule-note','rule-description']
+    ['rule-name','rule-priority','rule-enabled','rule-stop','rule-action-add','rule-description']
       .forEach(function(id){ document.getElementById(id).disabled = disabled; });
     document.querySelectorAll('.rule-table').forEach(function(element){ element.disabled = disabled; });
-    // builder controls are rebuilt per open, so disable the fresh nodes here
-    document.querySelectorAll('#rule-builder input, #rule-builder select, #rule-builder button')
-      .forEach(function(element){ element.disabled = disabled; });
+    // these are rebuilt per open, so disable the fresh nodes here
+    document.querySelectorAll('#rule-builder, #rule-actions').forEach(function(container){
+      container.querySelectorAll('input, select, button').forEach(function(element){
+        element.disabled = disabled;
+        if (disabled && element.tomselect) { element.tomselect.disable(); }
+      });
+    });
     document.getElementById('rule-match').readOnly = disabled;
   }
 
@@ -246,15 +314,8 @@ document.addEventListener('DOMContentLoaded', function() {
       element.checked = tables.indexOf(element.value) !== -1;
     });
 
-    // decompose the stored rule: match tree, and merged escalate_to + first note
-    var match = {}, targets = [], note = '';
-    if (rule && rule.rule) {
-      match = rule.rule.match || {};
-      (rule.rule.actions || []).forEach(function(action){
-        (action.escalate_to || []).forEach(function(target){ targets.push(target); });
-        if (!note && action.note) { note = action.note; }
-      });
-    }
+    var match   = (rule && rule.rule.match) || {};
+    var actions = (rule && rule.rule.actions) || [ {} ];
 
     // load the match into the visual builder, leaving JSON (advanced) mode
     jsonMode = false;
@@ -264,8 +325,9 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('rule-error').style.display = 'none';
     rebuildBuilder(match);
 
-    document.getElementById('rule-targets').value = targets.join(', ');
-    document.getElementById('rule-note').value    = note;
+    actionsEl.innerHTML = '';
+    actions.forEach(addAction);
+
     document.getElementById('rule-preview-table').value =
       (tables.indexOf('suricata') !== -1) ? 'suricata' : tables[0] || 'suricata';
 
@@ -281,20 +343,13 @@ document.addEventListener('DOMContentLoaded', function() {
     try { match = buildMatch(); }
     catch (err) { return { error: 'Match is not valid JSON: ' + err.message }; }
 
-    var targets = document.getElementById('rule-targets').value
-      .split(',').map(function(part){ return part.trim(); }).filter(function(part){ return part !== ''; });
-
     var tables = [];
     document.querySelectorAll('.rule-table').forEach(function(element){ if (element.checked) { tables.push(element.value); } });
-
-    var note = document.getElementById('rule-note').value.trim();
-    var action = { escalate_to: targets };
-    if (note !== '') { action.note = note; }
 
     return { body: {
       id:            document.getElementById('rule-id').value,
       name:          document.getElementById('rule-name').value.trim(),
-      rule:          { match: match, actions: [ action ] },
+      rule:          { match: match, actions: serializeActions() },
       tables:        tables,
       priority:      document.getElementById('rule-priority').value.trim(),
       stop_on_match: document.getElementById('rule-stop').checked ? 1 : 0,

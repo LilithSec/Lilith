@@ -1,6 +1,11 @@
 % layout 'default';
 % title 'Auto-Escalation Rules';
 
+% # Tom Select is for the lists of targets and values, as on the search page.
+% content_for head => begin
+  <link href="/vendor/tom-select-2.6.2/css/tom-select.bootstrap5.min.css" rel="stylesheet">
+% end
+
 %= include 'partials/_breadcrumb', crumbs => [ { label => "Search", url => "/search" }, { label => "Auto-Escalation Rules" } ]
 
 %= include 'partials/_error_alert', message => $error
@@ -66,8 +71,8 @@
     % }
 % end
 
-<!-- Add/edit/view rule modal. Phase 1 edits the match tree as JSON; the
-     actions are built from the targets + note inputs. -->
+<!-- Add/edit/view rule modal. The match conditions and actions are filled in by
+     auto-escalation.js. -->
 %= include 'partials/_modal', id => 'rule-modal', title => 'Add Rule', title_id => 'rule-modal-title', dialog => 'modal-lg modal-dialog-scrollable', body => begin
         <input type="hidden" id="rule-id" value="">
         <div class="row g-2 mb-2">
@@ -106,16 +111,12 @@
           </div>
         </div>
 
-        <div class="row g-2 mb-2">
-          <div class="col-md-7">
-            <label class="form-label small text-muted mb-1">Escalate to (target names or ids, comma separated)</label>
-            <input type="text" id="rule-targets" class="form-control form-control-sm" list="rule-target-list" placeholder="soc-hook, ir">
-            <datalist id="rule-target-list"></datalist>
+        <div class="mb-2">
+          <div class="d-flex justify-content-between align-items-center mb-1">
+            <label class="form-label small text-muted mb-0">Escalate to (target names or ids), and the note to send them</label>
+            <button type="button" class="btn btn-sm btn-outline-secondary py-0" id="rule-action-add">+ action</button>
           </div>
-          <div class="col-md-5">
-            <label class="form-label small text-muted mb-1">Note (optional)</label>
-            <input type="text" id="rule-note" class="form-control form-control-sm">
-          </div>
+          <div id="rule-actions"></div>
         </div>
 
         <div class="mb-2">
@@ -188,4 +189,5 @@ window.LilithAutoEscalation = {
   canManage: <%= $can_manage ? 'true' : 'false' %>
 };
 </script>
+<script src="/vendor/tom-select-2.6.2/js/tom-select.complete.min.js"></script>
 <script src="/js/auto-escalation.js"></script>

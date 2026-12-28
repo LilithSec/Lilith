@@ -184,7 +184,22 @@ sub _sample_targets {
 		->element_exists( 'button#rule-add-btn',    'add button present when management on' )
 		->element_exists( 'input.rule-toggle',      'enable toggle present when management on' )
 		->element_exists( 'button.rule-delete-btn', 'delete button present when management on' )
-		->element_exists( 'button#rule-save-btn',   'save button present when management on' );
+		->element_exists( 'button#rule-save-btn',   'save button present when management on' )
+		->element_exists( 'button#rule-action-add', 'add action button present' )
+		->element_exists( 'script[src*="tom-select"]', 'Tom Select is loaded for the lists' );
+
+	# JavaScript rounds these, so they are sent to the page as text
+	{
+		no warnings qw(redefine once);
+		local *Lilith::auto_escalations = sub {
+			my $rules = _sample_rules();
+			$rules->[0]{rule}{match} = { any => [ map { { field => 'x', op => '==', value => $_ } } 1234567890123456789, 22 ] };
+			return $rules;
+		};
+		$t->get_ok('/auto_escalation')
+			->content_like( qr/"value":"1234567890123456789"/, 'a long number is text in the page' )
+			->content_like( qr/"value":22\b/,                    'a short one is still a number' );
+	}
 
 	# create
 	$t->post_ok(

@@ -44,6 +44,32 @@ sub _require_manage {
 		'auto escalation management is disabled' );
 }
 
+# A copy of the passed structure with integers of more than 15 digits made strings, as
+# JavaScript rounds those. The rules compare the two the same.
+#
+# Plain function, not a method.
+#
+# Args:
+#
+#   - $data :: what is to be sent as JSON, any mix of hash refs, array refs, and
+#     scalars.
+#
+# Returns: the copy. Anything else in it, such as JSON booleans, is as it was.
+#
+#     _long_numbers_as_text( { value => 1234567890123456789 } );
+#     # { value => '1234567890123456789' }
+sub _long_numbers_as_text {
+	my ($data) = @_;
+
+	if ( ref($data) eq 'HASH' ) {
+		return { map { $_ => _long_numbers_as_text( $data->{$_} ) } keys( %{$data} ) };
+	}
+	if ( ref($data) eq 'ARRAY' ) {
+		return [ map { _long_numbers_as_text($_) } @{$data} ];
+	}
+	return ( defined($data) && !ref($data) && $data =~ /\A-?[0-9]{16,}\z/ ) ? "$data" : $data;
+} ## end sub _long_numbers_as_text
+
 =head2 index
 
 Renders the auto escalation rule management page. Read only unless
@@ -73,7 +99,7 @@ sub index {
 		rules        => $rules,
 		can_manage   => $can_manage,
 		error        => $error,
-		rules_json   => to_json($rules),
+		rules_json   => to_json( _long_numbers_as_text($rules) ),
 		targets_json => to_json(
 			[ map { { id => $_->{id}, name => $_->{name}, enabled => ( $_->{enabled} ? 1 : 0 ) } } @$targets ]
 		),

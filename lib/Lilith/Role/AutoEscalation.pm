@@ -325,6 +325,10 @@ matched. One that matched is stamped once it has been escalated to
 everything it is going to, so if a run dies, the next carries on from the
 alert it died on. A send that failed is not retried.
 
+Each action's note goes to the targets of that action. A target in more than one
+action of a rule is escalated to once, going by the first of them. Without a note,
+one naming the rule is used.
+
 Only one run may be going at a time, held to by a PostgreSQL advisory
 lock that goes away with the run. If there is already one, this does
 nothing and returns undef. A dry run neither takes the lock nor minds it.
@@ -456,7 +460,7 @@ sub auto_escalate {
 #           target_ids      => [ 3 ],    # resolved, deduped
 #           unknown_targets => [],       # names that resolved to nothing
 #           status    => 'escalated',    # or dry-run, no-targets, error
-#           results   => [ ... ],        # as escalate returns, when sent
+#           results   => [ ... ],        # as escalate returns, for those sent
 #           error     => '...',          # only when status is error
 #         },
 #       ],
@@ -523,33 +527,30 @@ sub _auto_escalate_table {
 		my $event = $match->{event};
 		$summary->{matched}++;
 
-		# gather targets and note across this rule's actions
-		my @wanted;
-		my $note;
-		foreach my $action ( @{ $rule->{rule}{actions} } ) {
-			push( @wanted, @{ $action->{escalate_to} } );
-			if ( !defined($note) && defined( $action->{note} ) && $action->{note} ne '' ) {
-				$note = $action->{note};
-			}
-		}
-		if ( !defined($note) ) {
-			$note = 'auto escalation rule "' . $rule->{name} . '"';
-		}
-
-		# resolve target names/ids, dropping unknown names
-		my @ids;
+		# what to send for each action, dropping unknown target names and any
+		# target an earlier action has
+		my @sends;
 		my @unknown;
-		foreach my $token (@wanted) {
-			if ( $token =~ /^[0-9]+$/ ) {
-				push( @ids, $token );
-			} elsif ( defined( $opts{target_id}{$token} ) ) {
-				push( @ids, $opts{target_id}{$token} );
-			} else {
-				push( @unknown, $token );
-			}
-		}
 		my %seen;
-		@ids = grep { !$seen{$_}++ } @ids;
+		foreach my $action ( @{ $rule->{rule}{actions} } ) {
+			my @action_ids;
+			foreach my $token ( @{ $action->{escalate_to} } ) {
+				my $id = $token =~ /^[0-9]+$/ ? $token : $opts{target_id}{$token};
+				if ( !defined($id) ) {
+					push( @unknown, $token );
+				} elsif ( !$seen{$id}++ ) {
+					push( @action_ids, $id );
+				}
+			}
+			next if !@action_ids;
+
+			my $note = $action->{note};
+			if ( !defined($note) || $note eq '' ) {
+				$note = 'auto escalation rule "' . $rule->{name} . '"';
+			}
+			push( @sends, { target_ids => \@action_ids, note => $note } );
+		} ## end foreach my $action ( @{ $rule->{rule}{actions} ...})
+		my @ids = map { @{ $_->{target_ids} } } @sends;
 
 		my $entry = {
 			rule_id         => $rule->{id},
@@ -564,29 +565,31 @@ sub _auto_escalate_table {
 		} elsif ( $opts{dry_run} ) {
 			$entry->{status} = 'dry-run';
 		} else {
-			my $results;
+			$entry->{results} = [];
 			eval {
-				$results = $self->escalate(
-					table        => $table,
-					id           => $event->{id},
-					target_ids   => \@ids,
-					note         => $note,
-					requested_by => $opts{requested_by} . ':' . $rule->{name},
-				);
+				foreach my $send (@sends) {
+					my $results = $self->escalate(
+						table        => $table,
+						id           => $event->{id},
+						target_ids   => $send->{target_ids},
+						note         => $send->{note},
+						requested_by => $opts{requested_by} . ':' . $rule->{name},
+					);
+					push( @{ $entry->{results} }, @{$results} );
+				} ## end foreach my $send (@sends)
 			};
 			if ($@) {
 				$entry->{status} = 'error';
 				$entry->{error}  = $@;
 			} else {
-				$entry->{status}  = 'escalated';
-				$entry->{results} = $results;
+				$entry->{status} = 'escalated';
 
 				my $usth
 					= $dbh->prepare(
 						'update auto_escalations set last_matched = now(), match_count = match_count + 1 where id = ?;'
 					);
 				$usth->execute( $rule->{id} );
-			} ## end else [ if ($@) ]
+			}
 		} ## end else [ if ( !@ids ) ]
 
 		push( @{ $summary->{escalations} }, $entry );

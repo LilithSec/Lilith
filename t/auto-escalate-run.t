@@ -23,11 +23,19 @@ plan skip_all => 'PostgreSQL server binaries (initdb/pg_ctl/postgres) not found'
 # An escalation type that hands each send to whatever the test has set, with the
 # sid of the alert and the name of the target.
 my $on_send;
+
+# the note each target was last sent, by its name
+my %note_sent;
 {
 	package TestAutoRun::Hook;
 	$INC{'TestAutoRun/Hook.pm'} = __FILE__;
 	sub check_config { return 1; }
-	sub escalate { my ( $class, %args ) = @_; $on_send->( $args{event}{sid}, $args{target_name} ); return {}; }
+	sub escalate {
+		my ( $class, %args ) = @_;
+		$note_sent{ $args{target_name} } = $args{note};
+		$on_send->( $args{event}{sid}, $args{target_name} );
+		return {};
+	}
 }
 
 my $pg = eval { TestPG->new };
@@ -167,6 +175,54 @@ subtest 'one at a time' => sub {
 	is( $second{1}, 'matched 2', 'a dry run is not' );
 	is_deeply( \@sent, [qw( 1:first 1:second )], 'nothing sent twice' );
 }; ## end 'one at a time' => sub
+
+subtest 'the notes of actions' => sub {
+	my $id = $lilith->auto_escalation_create(
+		name => 'noted',
+		rule => {
+			match   => { field => 'sid', op => '==', value => 200 },
+			actions => [
+				{ escalate_to => [ 'first', 'nobody' ], note => 'for first' },
+				{ escalate_to => [ 'second', 'first' ], note => 'for second' },
+				{ escalate_to => ['first'],             note => 'never sent' },
+			],
+		},
+	);
+	my $run = sub {
+		fresh_alerts(200);
+		@sent      = ();
+		%note_sent = ();
+		$on_send   = sub { push( @sent, join( ':', @_ ) ); };
+		return $lilith->auto_escalate( tables => ['suricata'], @_ )->[0]{escalations}[0];
+	};
+
+	my $entry = $run->();
+	is_deeply( \@sent, [qw( 200:first 200:second )], 'each target sent to once' );
+	is_deeply( \%note_sent, { first => 'for first', second => 'for second' }, 'with the note of its action' );
+	is( $entry->{status}, 'escalated', 'one entry for the match' );
+	is_deeply( [ map { $_->{target_name} } @{ $entry->{results} } ], [qw( first second )], 'with all the results' );
+	is( scalar( @{ $entry->{target_ids} } ), 2, 'and all the targets' );
+	is_deeply( $entry->{unknown_targets}, ['nobody'], 'and those not found' );
+	is( $lilith->auto_escalation_get($id)->{match_count}, 1, 'counted as one match' );
+
+	is( scalar( @{ $run->( dry_run => 1 )->{target_ids} } ), 2, 'a dry run gives the same targets' );
+	is_deeply( \@sent, [], 'and sends nothing' );
+
+	$lilith->auto_escalation_update(
+		id   => $id,
+		rule => {
+			match   => { field => 'sid', op => '==', value => 200 },
+			actions => [ { escalate_to => ['first'], note => '' }, { escalate_to => ['second'], note => 'for second' } ],
+		},
+	);
+	$run->();
+	is_deeply(
+		\%note_sent,
+		{ first => 'auto escalation rule "noted"', second => 'for second' },
+		'one with no note names the rule'
+	);
+	$lilith->auto_escalation_delete($id);
+}; ## end 'the notes of actions' => sub
 
 subtest 'the command' => sub {
 	fresh_alerts(1);
