@@ -81,15 +81,16 @@ document.addEventListener('DOMContentLoaded', function() {
   })();
 });
 
-// Fill in one of the cards the server renders separately. Its body is
-// <prefix>-body and the note in its header, which the HTML has in data-status,
-// is <prefix>-status.
-function loadCard(prefix, url) {
-  var bodyEl = document.getElementById(prefix + '-body');
+// Fill in part of the page with HTML the server renders separately. With a
+// statusId, that element is given the note the HTML has in data-status.
+function loadPart(bodyId, url, statusId) {
+  var bodyEl = document.getElementById(bodyId);
   window.LilithUtil.fetchHTML(url + '?html=1')
     .then(function(html) {
       bodyEl.innerHTML = html;
-      document.getElementById(prefix + '-status').textContent = bodyEl.querySelector('[data-status]').dataset.status;
+      if (statusId) {
+        document.getElementById(statusId).textContent = bodyEl.querySelector('[data-status]').dataset.status;
+      }
     })
     .catch(function(err) {
       bodyEl.innerHTML = '<span class="text-warning small"></span>';
@@ -100,7 +101,7 @@ function loadCard(prefix, url) {
 document.addEventListener('DOMContentLoaded', function() {
   var cardEl = document.getElementById('cape-results');
   if (!cardEl) { return; }
-  loadCard('cape-results', '/event/cape/' + encodeURIComponent(EVENT.id) + '/cape_results');
+  loadPart('cape-results-body', '/event/cape/' + encodeURIComponent(EVENT.id) + '/cape_results', 'cape-results-status');
 
   // The report is several megabytes, so it is only fetched once it is asked for.
   cardEl.addEventListener('click', function(event) {
@@ -119,7 +120,9 @@ document.addEventListener('DOMContentLoaded', function() {
   if (!document.getElementById('esc-history-body')) { return; }
 
   function loadHistory() {
-    loadCard('esc-history', '/api/escalation/history/' + encodeURIComponent(EVENT.table) + '/' + encodeURIComponent(EVENT.id));
+    loadPart('esc-history-body',
+      '/api/escalation/history/' + encodeURIComponent(EVENT.table) + '/' + encodeURIComponent(EVENT.id),
+      'esc-history-status');
   }
   loadHistory();
 
@@ -127,44 +130,10 @@ document.addEventListener('DOMContentLoaded', function() {
   // always current.
   var modalEl = document.getElementById('escalate-modal');
   modalEl.addEventListener('show.bs.modal', function() {
-    var box = document.getElementById('esc-targets');
     document.getElementById('esc-error').style.display   = 'none';
     document.getElementById('esc-results').style.display = 'none';
-    box.innerHTML = '<span class="text-muted small">Loading…</span>';
-    util.getJSON('/api/escalation/targets')
-      .then(function(data) {
-        var targets = (data.targets || []).filter(function(target) { return target.enabled; });
-        box.innerHTML = '';
-        if (!targets.length) {
-          box.innerHTML = '<span class="text-muted small">No enabled escalation targets configured.'
-            + ' Add one on the <a href="/escalation" class="text-danger">Escalation</a> page.</span>';
-          return;
-        }
-        targets.forEach(function(target) {
-          var wrap = document.createElement('div');
-          wrap.className = 'form-check';
-          var input = document.createElement('input');
-          input.className = 'form-check-input esc-target-check';
-          input.type = 'checkbox';
-          input.value = target.id;
-          input.id = 'esc-target-' + target.id;
-          var label = document.createElement('label');
-          label.className = 'form-check-label small';
-          label.htmlFor = input.id;
-          label.textContent = target.name + ' (' + target.type + ')' + (target.description ? ' — ' + target.description : '');
-          wrap.appendChild(input);
-          wrap.appendChild(label);
-          box.appendChild(wrap);
-        });
-      })
-      .catch(function(err) {
-        // built as a node, not markup -- the message is whatever threw
-        box.textContent = '';
-        var failed = document.createElement('span');
-        failed.className = 'text-warning small';
-        failed.textContent = err.message || 'Failed to load targets';
-        box.appendChild(failed);
-      });
+    document.getElementById('esc-targets').innerHTML = '<span class="text-muted small">Loading…</span>';
+    loadPart('esc-targets', '/api/escalation/targets');
   });
 
   document.getElementById('esc-send-btn').addEventListener('click', function() {

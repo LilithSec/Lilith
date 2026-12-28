@@ -191,6 +191,7 @@ share/templates/event/_cape_results.html.ep
 share/templates/event/_escalate_results.html.ep
 share/templates/event/_escalation_history.html.ep
 share/templates/event/_escalation_status.html.ep
+share/templates/event/_escalation_targets.html.ep
 share/templates/event/view.html.ep
 share/templates/lookup/_error.html.ep
 share/templates/lookup/_neighborhood_block.html.ep

@@ -1,0 +1,12 @@
+% # The checkboxes for what to escalate to, shown in the Escalate modal. Expects
+% # $info, what /api/escalation/targets sends as JSON.
+% my @targets = grep { $_->{enabled} } @{ $info->{targets} };
+% for my $target (@targets) {
+<div class="form-check">
+  <input class="form-check-input esc-target-check" type="checkbox" value="<%= $target->{id} %>" id="esc-target-<%= $target->{id} %>">
+  <label class="form-check-label small" for="esc-target-<%= $target->{id} %>"><%= $target->{name} %> (<%= $target->{type} %>)<%= $target->{description} ? " — $target->{description}" : '' %></label>
+</div>
+% }
+% if (!@targets) {
+<span class="text-muted small">No enabled escalation targets configured. Add one on the <a href="/escalation" class="text-danger">Escalation</a> page.</span>
+% }

@@ -139,9 +139,9 @@ each action is a subcommand under `Lilith::CLI::Command`. Global options
   [security](security.md))
 - `/cape_submit` :: handing a local file to a CAPEv2 box for detonation,
   only when `cape_enable` is set with a server configured
-- `/api/...` :: the JSON endpoints behind all of the above; the lookups and an
-  event's escalations and CAPE results are HTML instead with `html=1`, which is
-  what the pages show
+- `/api/...` :: the JSON endpoints behind all of the above; the lookups,
+  escalating, and an event's CAPE results are HTML instead with `html=1`, which
+  is what the pages show
 
 Blocking work — Virani fetches, whois/DNS lookups, escalation sends — runs
 in subprocesses so the event loop is never stalled by a slow remote.

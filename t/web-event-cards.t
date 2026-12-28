@@ -10,7 +10,7 @@ use lib 't/lib';
 use TestWeb qw( make_app );
 
 # The parts of the event page fetched after it loads: the CAPE results, the
-# escalations, and how escalating it went.
+# escalations, what it may be escalated to, and how escalating it went.
 
 use_ok('Lilith::Web') or BAIL_OUT('Lilith::Web failed to load');
 
@@ -158,4 +158,49 @@ foreach my $score ( [ 3.9, 'bg-secondary' ], [ '4.0', 'bg-warning' ], [ 10, 'bg-
 		->json_has( '/error', 'errors are still JSON' );
 }
 
+# ---------------------------------------------------------------------------
+# 4.  What it may be escalated to
+# ---------------------------------------------------------------------------
+
+{
+	my @targets = (
+		{
+			id          => 1,
+			name        => 'soc-hook',
+			type        => 'Webhook',
+			enabled     => 1,
+			description => 'the <SOC>',
+			config      => { apikey => 'sekritvalue' }
+		},
+		{ id => 2, name => 'turned-off', type => 'Webhook', enabled => 0, config => {} },
+		{ id => 3, name => 'plain',      type => 'Email',   enabled => 1, config => {} },
+	);
+	no warnings qw(redefine once);
+	local *Lilith::escalation_targets = sub { return \@targets; };
+	use warnings qw(redefine once);
+
+	my $dom
+		= $t->get_ok('/api/escalation/targets?html=1')
+		->status_is(200)
+		->content_type_like(qr{^text/html})
+		->content_unlike( qr/sekritvalue/, 'nothing secret is in it' )
+		->tx->res->dom;
+	is_deeply(
+		$dom->find('input.esc-target-check[type="checkbox"]')->map( attr => 'value' )->to_array,
+		[ 1, 3 ],
+		'only the enabled ones may be picked'
+	);
+	is( $dom->at('label[for="esc-target-1"]')->text, 'soc-hook (Webhook) — the <SOC>', 'with a description' );
+	is( $dom->at('label[for="esc-target-3"]')->text, 'plain (Email)',                  '... and with out one' );
+	ok( !$dom->at('input[checked]'), 'none are picked to begin with' );
+
+	@targets = ( $targets[1] );
+	$t->get_ok('/api/escalation/targets?html=1')
+		->status_is(200)
+		->element_exists_not( 'input', 'none to pick when none are enabled' )
+		->element_exists( 'a[href="/escalation"]', '... with a link to where to add one' );
+	$t->get_ok('/api/escalation/targets')->json_is( '/targets/0/name', 'turned-off', 'the JSON has them all still' );
+}
+
 done_testing;
+

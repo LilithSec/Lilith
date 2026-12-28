@@ -102,7 +102,8 @@ sub types {
 =head2 targets
 
 Returns every escalation target as JSON, with secret config fields
-masked.
+masked, or with the C<html> param set, the enabled ones as the HTML of
+the checkboxes for picking which to escalate to.
 
 =cut
 
@@ -115,7 +116,7 @@ sub targets {
 	eval { $targets = $self->_masked_targets; };
 	return $self->render_error( $@, 500 ) if $@;
 
-	$self->render( json => { targets => $targets } );
+	$self->render_json_or_html( 'event/_escalation_targets', { targets => $targets } );
 } ## end sub targets
 
 =head2 target_save
